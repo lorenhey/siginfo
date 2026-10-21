@@ -1,6 +1,11 @@
 venv/
+.venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .pytest_cache/
+.coverage
 demo_fixtures/
-SigInfo.egg-info/
+*.egg-info/
+dist/
+build/

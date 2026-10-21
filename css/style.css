@@ -1,0 +1,169 @@
+/**
+ * SigInfo - Stylesheet
+ * Dark RF Laboratory Theme with Cyan/Sky Accents
+ */
+
+:root {
+  --bg-space: #030712;
+  --bg-card: #0f172a;
+  --bg-card-hover: #131d33;
+  --border-subtle: #1e293b;
+  --border-active: #334155;
+
+  --accent-cyan: #06b6d4;
+  --accent-sky: #38bdf8;
+  --accent-emerald: #10b981;
+  --accent-amber: #f59e0b;
+  --accent-rose: #ef4444;
+
+  --font-mono: "JetBrains Mono", "SF Mono", Consolas, Menlo, Monaco, monospace;
+}
+
+body {
+  background-color: var(--bg-space);
+  color: #f1f5f9;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tab Navigation Buttons */
+.nav-tab-btn {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.active-tab {
+  background: rgba(6, 182, 212, 0.12);
+  color: #38bdf8;
+  border-bottom: 2px solid #06b6d4;
+}
+
+.inactive-tab {
+  background: transparent;
+  color: #94a3b8;
+  border-bottom: 2px solid transparent;
+}
+
+.inactive-tab:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+}
+
+/* Terminal CLI Window */
+.terminal-window {
+  background: #030712;
+  border: 1px solid var(--border-active);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-header {
+  background: #0b1120;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.window-dots {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.dot-red { background: #ef4444; }
+.dot-yellow { background: #f59e0b; }
+.dot-green { background: #10b981; }
+
+.terminal-title {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+.terminal-output {
+  padding: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: #e2e8f0;
+  height: 380px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.cli-line {
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+
+.cli-prompt-line {
+  color: var(--accent-sky);
+  font-weight: 600;
+}
+
+.cli-error {
+  color: #f87171;
+}
+
+.cli-success {
+  color: #34d399;
+}
+
+.cli-warning {
+  color: #fbbf24;
+}
+
+.cli-info {
+  color: #38bdf8;
+}
+
+.terminal-input-bar {
+  display: flex;
+  align-items: center;
+  background: #080d1a;
+  border-top: 1px solid var(--border-subtle);
+  padding: 0.5rem 1rem;
+  gap: 0.5rem;
+}
+
+.terminal-prompt {
+  color: var(--accent-sky);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.terminal-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: #ffffff;
+}
+
+/* Custom Pre block for JSON */
+.json-pre {
+  background: #030712;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: #38bdf8;
+  overflow-x: auto;
+  max-height: 440px;
+}
