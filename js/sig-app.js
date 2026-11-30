@@ -1,7 +1,7 @@
 /**
  * SigInfo — Web Inspector Controller
  * Connects local file / example inputs to SigEngine and renders
- * Structured, Plain text, Byte layout, and Raw JSON views.
+ * Table, Plain text, Byte layout, and Raw JSON views.
  */
 
 (function (window) {
@@ -19,9 +19,6 @@
       .replace(/'/g, '&#39;');
   }
 
-  /**
-   * Parse numeric inputs optionally carrying SI suffixes (e.g. "2.4M", "2.4 MS/s", "1420MHz", "250k").
-   */
   function parseEngineeringNumber(str) {
     if (!str || typeof str !== 'string') return null;
     const cleaned = str.trim().replace(/,/g, '').replace(/(?:S\/s|Hz)$/i, '').trim();
@@ -42,12 +39,19 @@
     return filename.replace(/\.(?:sigmf-meta|sigmf-data|sigmf-collection|sigmf)$/i, '');
   }
 
+  function splitExampleLabel(label) {
+    const m = label.match(/^([^\s(]+)\s*\((.+)\)$/);
+    if (m) return { name: m[1], note: m[2] };
+    return { name: label, note: '' };
+  }
+
   class SigInfoApp {
     constructor() {
       this.report = null;
+      this.activeExampleId = null;
       this.activeTab = 'structured';
-      this.rawContext = null; // { filename, sizeBytes, file }
-      this.pendingSigmfMeta = null; // { metaObj, metaFilename } for two-step pairing
+      this.rawContext = null;
+      this.pendingSigmfMeta = null;
       this.copyTimer = null;
 
       this._initExamples();
@@ -60,37 +64,57 @@
     }
 
     _initExamples() {
-      const sel = document.getElementById('exampleSelect');
-      if (!sel || !window.SigCatalog) return;
-      sel.innerHTML = '';
-
-      const customOpt = document.createElement('option');
-      customOpt.value = '__local__';
-      customOpt.textContent = '— Local file —';
-      customOpt.hidden = true;
-      sel.appendChild(customOpt);
+      const list = document.getElementById('exampleList');
+      if (!list || !window.SigCatalog) return;
+      list.innerHTML = '';
 
       window.SigCatalog.forEach(item => {
-        const opt = document.createElement('option');
-        opt.value = item.id;
-        opt.textContent = item.label;
-        sel.appendChild(opt);
-      });
+        const li = document.createElement('li');
+        const parts = splitExampleLabel(item.label);
 
-      sel.addEventListener('change', (e) => {
-        if (e.target.value && e.target.value !== '__local__') {
-          this.loadExample(e.target.value);
+        const a = document.createElement('a');
+        a.href = '#inspector';
+        a.dataset.exampleId = item.id;
+        a.textContent = parts.name;
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          this.loadExample(item.id);
+        });
+        li.appendChild(a);
+
+        if (parts.note) {
+          const span = document.createElement('span');
+          span.className = 'example-meta';
+          span.textContent = parts.note;
+          li.appendChild(span);
+        }
+
+        list.appendChild(li);
+      });
+    }
+
+    _syncExampleHighlight() {
+      document.querySelectorAll('#exampleList a[data-example-id]').forEach(a => {
+        const current = a.dataset.exampleId === this.activeExampleId;
+        a.classList.toggle('is-current', current);
+        if (current) {
+          a.setAttribute('aria-current', 'true');
+        } else {
+          a.removeAttribute('aria-current');
         }
       });
     }
 
     _bindEvents() {
-      // Tabs
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
+      // View switcher links
+      document.querySelectorAll('.tab-link').forEach(link => {
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          this.switchTab(link.dataset.tab);
+        });
       });
 
-      // File input
+      // Native file input
       const fileInput = document.getElementById('fileInput');
       if (fileInput) {
         fileInput.addEventListener('change', (e) => {
@@ -101,36 +125,31 @@
         });
       }
 
-      // Drag and drop on dropzone + document
-      const dropzone = document.getElementById('dropzone');
-      if (dropzone) {
-        ['dragenter', 'dragover'].forEach(ev => {
-          window.addEventListener(ev, (e) => {
-            e.preventDefault();
-            dropzone.classList.add('drag-active');
-          });
-        });
-        ['dragleave', 'drop'].forEach(ev => {
-          window.addEventListener(ev, (e) => {
-            if (ev === 'dragleave' && e.relatedTarget !== null) return;
-            dropzone.classList.remove('drag-active');
-          });
-        });
-        window.addEventListener('drop', (e) => {
+      // Whole-page drag & drop
+      ['dragenter', 'dragover'].forEach(ev => {
+        window.addEventListener(ev, (e) => {
           e.preventDefault();
-          dropzone.classList.remove('drag-active');
-          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            this.handleFiles(Array.from(e.dataTransfer.files));
-          }
+          document.body.classList.add('drag-active');
         });
-      }
+      });
+      ['dragleave', 'drop'].forEach(ev => {
+        window.addEventListener(ev, (e) => {
+          if (ev === 'dragleave' && e.relatedTarget !== null) return;
+          document.body.classList.remove('drag-active');
+        });
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        document.body.classList.remove('drag-active');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          this.handleFiles(Array.from(e.dataTransfer.files));
+        }
+      });
 
-      // Raw assumptions live inputs
+      // Raw binary assumptions
       ['rawDatatype', 'rawSampleRate', 'rawCenterFreq', 'rawChannels'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) {
-          el.addEventListener('input', () => this._recomputeRaw());
-        }
+        if (el) el.addEventListener('input', () => this._recomputeRaw());
       });
 
       const btnClearRaw = document.getElementById('btnClearRaw');
@@ -144,62 +163,52 @@
         });
       }
 
-      // Copy & Download actions
+      // Copy & Save
       const btnCopyText = document.getElementById('btnCopyText');
-      if (btnCopyText) {
-        btnCopyText.addEventListener('click', () => this.copyCurrentView());
-      }
+      if (btnCopyText) btnCopyText.addEventListener('click', () => this.copyCurrentView());
 
       const btnDownloadMeta = document.getElementById('btnDownloadMeta');
-      if (btnDownloadMeta) {
-        btnDownloadMeta.addEventListener('click', () => this.downloadJson());
-      }
+      if (btnDownloadMeta) btnDownloadMeta.addEventListener('click', () => this.downloadJson());
 
-      // Datatype calculator inputs
+      // Datatype calculator
       ['calcDatatype', 'calcBytes', 'calcChannels'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) {
-          el.addEventListener('input', () => this._updateCalculator());
-        }
+        if (el) el.addEventListener('input', () => this._updateCalculator());
       });
     }
 
     switchTab(tabName) {
       this.activeTab = tabName;
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        const active = btn.dataset.tab === tabName;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      document.querySelectorAll('.tab-link').forEach(link => {
+        const active = link.dataset.tab === tabName;
+        link.classList.toggle('is-active', active);
+        link.setAttribute('aria-selected', active ? 'true' : 'false');
       });
       document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden'));
       const target = document.getElementById(`panel-${tabName}`);
       if (target) target.classList.remove('hidden');
 
       const btnCopy = document.getElementById('btnCopyText');
-      if (btnCopy) {
-        btnCopy.textContent = tabName === 'json' ? 'Copy JSON' : 'Copy text';
-      }
+      if (btnCopy) btnCopy.textContent = tabName === 'json' ? 'Copy JSON' : 'Copy text';
     }
 
     loadExample(exampleId) {
       const item = (window.SigCatalog || []).find(x => x.id === exampleId);
       if (!item) return;
 
+      this.activeExampleId = item.id;
       this.pendingSigmfMeta = null;
       this.rawContext = null;
-
-      const sel = document.getElementById('exampleSelect');
-      if (sel) sel.value = item.id;
+      this._syncExampleHighlight();
 
       if (item.kind === 'sigmf') {
-        const report = E.inspectSigMF(item.meta, {
+        this._setReport(E.inspectSigMF(item.meta, {
           id: item.id,
           title: item.metaFilename,
           metaFilename: item.metaFilename,
           dataFilename: item.dataFilename,
           dataSizeBytes: item.dataSizeBytes
-        });
-        this._setReport(report);
+        }));
       } else if (item.kind === 'raw') {
         this.rawContext = {
           id: item.id,
@@ -210,47 +219,41 @@
         this._populateRawInputs(item.assumptions || {});
         this._recomputeRaw();
       } else if (item.kind === 'collection') {
-        const report = E.inspectCollection(item.collectionObj, {
+        this._setReport(E.inspectCollection(item.collectionObj, {
           id: item.id,
           title: item.filename,
           filename: item.filename,
           sizeBytes: item.sizeBytes
-        });
-        this._setReport(report);
+        }));
       }
     }
 
     async handleFiles(files) {
-      const sel = document.getElementById('exampleSelect');
-      if (sel) sel.value = '__local__';
+      this.activeExampleId = null;
+      this._syncExampleHighlight();
 
       try {
-        // 1. Check for .sigmf tar archive
         const archiveFile = files.find(f => f.name.toLowerCase().endsWith('.sigmf'));
         if (archiveFile) {
           this.pendingSigmfMeta = null;
           this.rawContext = null;
-          const report = await E.inspectTarArchive(archiveFile);
-          this._setReport(report);
+          this._setReport(await E.inspectTarArchive(archiveFile));
           return;
         }
 
-        // 2. Check for .sigmf-collection
         const collFile = files.find(f => f.name.toLowerCase().endsWith('.sigmf-collection'));
         if (collFile) {
           this.pendingSigmfMeta = null;
           this.rawContext = null;
           const obj = JSON.parse(await collFile.text());
-          const report = E.inspectCollection(obj, {
+          this._setReport(E.inspectCollection(obj, {
             title: collFile.name,
             filename: collFile.name,
             sizeBytes: collFile.size
-          });
-          this._setReport(report);
+          }));
           return;
         }
 
-        // 3. Check for .sigmf-meta (optionally paired with a data file)
         const metaFile = files.find(f => f.name.toLowerCase().endsWith('.sigmf-meta'));
         if (metaFile) {
           this.rawContext = null;
@@ -265,18 +268,16 @@
 
           this.pendingSigmfMeta = { metaObj: obj, metaFilename: metaFile.name };
 
-          const report = E.inspectSigMF(obj, {
+          this._setReport(E.inspectSigMF(obj, {
             title: metaFile.name,
             metaFilename: metaFile.name,
             dataFilename: dataFile ? dataFile.name : (declaredDs || null),
             dataSizeBytes: dataFile ? dataFile.size : null,
             dataFile: dataFile || null
-          });
-          this._setReport(report);
+          }));
           return;
         }
 
-        // 4. Generic .json (detect SigMF metadata vs collection)
         const jsonFile = files.find(f => f.name.toLowerCase().endsWith('.json'));
         if (jsonFile && files.length === 1) {
           this.rawContext = null;
@@ -299,7 +300,6 @@
           return;
         }
 
-        // 5. Standalone .sigmf-data — pair with pending meta if loaded!
         const dataOnlyFile = files.find(f => f.name.toLowerCase().endsWith('.sigmf-data'));
         if (dataOnlyFile) {
           if (this.pendingSigmfMeta) {
@@ -309,18 +309,16 @@
             const matchesDeclared = declaredDs && declaredDs === dataOnlyFile.name;
             if (matchesStem || matchesDeclared) {
               this.rawContext = null;
-              const report = E.inspectSigMF(p.metaObj, {
+              this._setReport(E.inspectSigMF(p.metaObj, {
                 title: p.metaFilename,
                 metaFilename: p.metaFilename,
                 dataFilename: dataOnlyFile.name,
                 dataSizeBytes: dataOnlyFile.size,
                 dataFile: dataOnlyFile
-              });
-              this._setReport(report);
+              }));
               return;
             }
           }
-          // Unpaired .sigmf-data: inspect honestly as raw binary with note
           this.pendingSigmfMeta = null;
           this.rawContext = {
             filename: dataOnlyFile.name,
@@ -332,7 +330,6 @@
           return;
         }
 
-        // 6. Any raw binary file
         const rawFile = files[0];
         this.pendingSigmfMeta = null;
         this.rawContext = {
@@ -366,7 +363,7 @@
       const chRaw = (document.getElementById('rawChannels').value || '').trim();
       const ch = chRaw ? parseInt(chRaw, 10) : null;
 
-      const report = E.inspectRaw({
+      this._setReport(E.inspectRaw({
         id: this.rawContext.id,
         filename: this.rawContext.filename,
         sizeBytes: this.rawContext.sizeBytes,
@@ -375,75 +372,69 @@
         sampleRate: sr,
         centerFreq: fc,
         numChannels: ch
-      });
-      this._setReport(report);
+      }));
     }
 
     _showError(message) {
       const statusEl = document.getElementById('statusLine');
       if (statusEl) {
-        statusEl.className = 'status-line status-invalid';
-        statusEl.textContent = message;
+        statusEl.className = 'status-row status-invalid';
+        statusEl.innerHTML = `<span class="status-label">ERROR:</span> ${esc(message)}`;
       }
     }
 
     _setReport(report) {
       this.report = report;
 
-      // Toggle raw assumptions bar
       const rawBar = document.getElementById('rawControls');
-      if (rawBar) {
-        rawBar.classList.toggle('hidden', report.kind !== 'raw');
-      }
+      if (rawBar) rawBar.classList.toggle('hidden', report.kind !== 'raw');
 
-      // Header title & paired file
       const titleEl = document.getElementById('reportTitle');
       const pairedEl = document.getElementById('reportPaired');
       if (titleEl) titleEl.textContent = report.title;
+
       if (pairedEl) {
         if (report.kind === 'sigmf' && report.file.metaFilename && report.file.dataFilename && report.file.dataFilename !== report.title) {
-          pairedEl.textContent = report.file.dataSizeBytes !== null
-            ? `Paired dataset: ${report.file.dataFilename}`
-            : `Expected dataset: ${report.file.dataFilename} (not loaded)`;
+          pairedEl.innerHTML = report.file.dataSizeBytes !== null
+            ? `Paired dataset: <span class="mono">${esc(report.file.dataFilename)}</span>`
+            : `Expected dataset: <span class="mono">${esc(report.file.dataFilename)}</span> (not loaded)`;
         } else if (report.kind === 'raw') {
-          pairedEl.textContent = 'No metadata file';
+          pairedEl.textContent = 'Raw binary file (no accompanying metadata)';
+        } else if (report.kind === 'collection') {
+          pairedEl.textContent = 'SigMF Collection';
         } else {
           pairedEl.textContent = '';
         }
       }
 
-      // Status strip
       const statusEl = document.getElementById('statusLine');
       if (statusEl) {
         const cls = report.overallStatus === 'ok'
           ? 'status-ok'
           : (report.overallStatus === 'invalid' ? 'status-invalid' : 'status-warning');
-        const prefix = report.overallStatus === 'ok'
+        const label = report.overallStatus === 'ok'
           ? 'OK'
           : (report.overallStatus === 'invalid' ? 'STRUCTURAL ERROR' : 'NOTE');
-        statusEl.className = `status-line ${cls}`;
-        statusEl.textContent = `${prefix} — ${report.overallSummary}`;
+        statusEl.className = `status-row ${cls}`;
+        statusEl.innerHTML = `<span class="status-label">${label}:</span> ${esc(report.overallSummary)}`;
       }
 
-      // Download JSON button state
       const btnDl = document.getElementById('btnDownloadMeta');
       if (btnDl) {
         if (report.rawJson) {
           btnDl.disabled = false;
-          btnDl.textContent = report.kind === 'collection' ? 'Download .sigmf-collection' : 'Download .sigmf-meta';
+          btnDl.textContent = report.kind === 'collection' ? 'Save .sigmf-collection' : 'Save .sigmf-meta';
         } else {
           btnDl.disabled = true;
-          btnDl.textContent = 'Download .sigmf-meta';
+          btnDl.textContent = 'Save .sigmf-meta';
         }
       }
 
-      // Render all views
       this._renderStructured(report);
       this._renderPlainText(report);
       this._renderByteLayout(report);
       this._renderRawJson(report);
 
-      // Sync scratchpad with active recording datatype/size if known
       if (report.kind !== 'collection' && report.encoding && report.encoding.parsed) {
         const cDt = document.getElementById('calcDatatype');
         const cBytes = document.getElementById('calcBytes');
@@ -460,15 +451,15 @@
       const isUnknown = !valueText || valueText === 'UNKNOWN';
       const prov = provObj ? provObj.provenance : (isUnknown ? 'unknown' : 'declared');
       const detail = (provObj && provObj.detail) ? provObj.detail : '';
-      const valClass = isUnknown ? 'kv-val val-unknown' : (o.mono ? 'kv-val val-mono' : 'kv-val');
-      const provClass = prov === 'user-supplied' ? 'kv-prov prov-user' : (prov === 'unknown' ? 'kv-prov prov-unknown' : 'kv-prov');
-      const inlineNote = (o.showNote && detail && !isUnknown) ? `<span class="kv-note">(${esc(detail)})</span>` : '';
+      const valClass = isUnknown ? 'v v-unknown' : (o.mono ? 'v v-mono' : 'v');
+      const srcClass = prov === 'user-supplied' ? 'src src-user' : 'src';
+      const inlineNote = (o.showNote && detail && !isUnknown) ? `<span class="val-note">(${esc(detail)})</span>` : '';
 
       return `
         <tr>
-          <td class="kv-key">${esc(label)}</td>
+          <td class="k">${esc(label)}</td>
           <td class="${valClass}">${esc(isUnknown ? 'UNKNOWN' : valueText)}${inlineNote}</td>
-          <td class="${provClass}" title="${esc(detail)}">${esc(prov)}</td>
+          <td class="${srcClass}" title="${esc(detail)}">${esc(prov)}</td>
         </tr>
       `;
     }
@@ -482,9 +473,9 @@
       if (report.kind === 'collection') {
         const c = report.collection;
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>Collection</h3>
-            <table class="kv-table">
+            <table class="datasheet"><tbody>
               ${this._rowHtml('Format / container', report.file.container, { provenance: 'derived', detail: 'Detected from .sigmf-collection JSON' })}
               ${this._rowHtml('Collection file', report.file.metaFilename, { provenance: 'declared', detail: '' }, { mono: true })}
               ${this._rowHtml('File size', E.formatBytes(report.file.dataSizeBytes), { provenance: 'declared', detail: 'File.size' }, { mono: true })}
@@ -493,31 +484,30 @@
               ${this._rowHtml('Description', c.description.value, c.description)}
               ${c.doi.value ? this._rowHtml('Collection DOI', c.doi.value, c.doi, { mono: true }) : ''}
               ${this._rowHtml('Recording count', String(c.streams.length), { provenance: 'derived', detail: 'core:streams length' }, { mono: true })}
-            </table>
+            </tbody></table>
           </div>
         `);
 
         const streamRows = c.streams.length === 0
-          ? '<tr><td colspan="3" class="kv-val val-unknown">No streams declared in core:streams.</td></tr>'
+          ? '<tr><td colspan="3" class="v v-unknown">No streams declared in core:streams.</td></tr>'
           : c.streams.map(s => `
               <tr>
-                <td class="kv-val val-mono">${s.index}</td>
-                <td class="kv-val val-mono">${esc(s.name)}</td>
-                <td class="kv-val val-mono">${s.hash ? esc(s.hash) : '<span class="val-unknown">UNKNOWN</span>'}</td>
+                <td class="v v-mono">${s.index}</td>
+                <td class="v v-mono">${esc(s.name)}</td>
+                <td class="v v-mono">${s.hash ? esc(s.hash) : '<span class="v-unknown">UNKNOWN</span>'}</td>
               </tr>
             `).join('');
 
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>Referenced streams (${c.streams.length})</h3>
-            <table class="kv-table">
-              <thead><tr><th style="width:45px;">#</th><th>Stream name</th><th>Declared SHA-512</th></tr></thead>
+            <table class="datasheet">
+              <thead><tr><th style="width:36px;">#</th><th>Stream name</th><th>Declared SHA-512</th></tr></thead>
               <tbody>${streamRows}</tbody>
             </table>
           </div>
         `);
       } else {
-        // General
         const f = report.file;
         let generalRows = '';
         generalRows += this._rowHtml('Format / container', f.container, { provenance: 'derived', detail: '' });
@@ -554,13 +544,12 @@
         }
 
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>General</h3>
-            <table class="kv-table">${generalRows}</table>
+            <table class="datasheet"><tbody>${generalRows}</tbody></table>
           </div>
         `);
 
-        // Encoding
         const enc = report.encoding;
         let encRows = '';
         encRows += this._rowHtml('SigMF datatype', enc.datatype.value, enc.datatype, { mono: true });
@@ -578,13 +567,12 @@
         encRows += this._rowHtml('Channels', chVal, enc.channels, { mono: true });
 
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>Encoding</h3>
-            <table class="kv-table">${encRows}</table>
+            <table class="datasheet"><tbody>${encRows}</tbody></table>
           </div>
         `);
 
-        // Sampling
         const s = report.sampling;
         const isComplex = enc.parsed ? enc.parsed.isComplex : null;
         let sampRows = '';
@@ -601,13 +589,12 @@
         sampRows += this._rowHtml('Duration', E.formatDuration(s.duration.value), s.duration, { mono: true });
 
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>Sampling</h3>
-            <table class="kv-table">${sampRows}</table>
+            <table class="datasheet"><tbody>${sampRows}</tbody></table>
           </div>
         `);
 
-        // RF / Frequency
         const rf = report.rf;
         let rfRows = '';
         const cfText = (rf.centerFrequencies.value && rf.centerFrequencies.value.length > 0)
@@ -621,17 +608,16 @@
           rfRows += this._rowHtml('Nyquist limit (fs / 2)', E.formatSpan(s.nyquist.value), s.nyquist, { mono: true });
         } else {
           rfRows += this._rowHtml('Nominal baseband span', E.formatSpan(rf.nominalSpan.value), rf.nominalSpan, { mono: true });
-          rfRows += this._rowHtml('Nominal frequency interval', rf.frequencyInterval.value, rf.frequencyInterval, { mono: true });
+          rfRows += this._rowHtml('Nominal freq interval', rf.frequencyInterval.value, rf.frequencyInterval, { mono: true });
         }
 
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>RF / Frequency</h3>
-            <table class="kv-table">${rfRows}</table>
+            <table class="datasheet"><tbody>${rfRows}</tbody></table>
           </div>
         `);
 
-        // Time & Metadata
         const m = report.metadata;
         let metaRows = '';
         metaRows += this._rowHtml('Capture start (UTC)', report.time.start.value, report.time.start, { mono: true });
@@ -649,30 +635,29 @@
         }
 
         sections.push(`
-          <div class="sheet-group">
+          <div class="sheet-section">
             <h3>Time &amp; metadata</h3>
-            <table class="kv-table">${metaRows}</table>
+            <table class="datasheet"><tbody>${metaRows}</tbody></table>
           </div>
         `);
 
-        // Captures table
         if (report.captures && report.captures.length > 0) {
           const capRows = report.captures.map(c => `
             <tr>
-              <td class="kv-val val-mono">${c.index}</td>
-              <td class="kv-val val-mono">${E.formatInt(c.sampleStart)}</td>
-              <td class="kv-val val-mono">${c.frequency !== null ? esc(E.formatFrequency(c.frequency)) : '<span class="val-unknown">UNKNOWN</span>'}</td>
-              <td class="kv-val val-mono">${c.datetime ? esc(c.datetime) : '<span class="val-unknown">UNKNOWN</span>'}</td>
-              ${report.file.totalHeaderBytes > 0 ? `<td class="kv-val val-mono">${c.headerBytes} B</td>` : ''}
+              <td class="v v-mono nowrap">${c.index}</td>
+              <td class="v v-mono nowrap">${E.formatInt(c.sampleStart)}</td>
+              <td class="v v-mono nowrap">${c.frequency !== null ? esc(E.formatFrequency(c.frequency)) : '<span class="v-unknown">UNKNOWN</span>'}</td>
+              <td class="v v-mono nowrap">${c.datetime ? esc(c.datetime) : '<span class="v-unknown">UNKNOWN</span>'}</td>
+              ${report.file.totalHeaderBytes > 0 ? `<td class="v v-mono nowrap">${c.headerBytes} B</td>` : ''}
             </tr>
           `).join('');
           sections.push(`
-            <div class="sheet-group">
+            <div class="sheet-section">
               <h3>Capture segments (${report.captures.length})</h3>
-              <table class="kv-table">
+              <table class="datasheet">
                 <thead>
                   <tr>
-                    <th style="width:40px;">#</th>
+                    <th style="width:36px;">#</th>
                     <th>sample_start</th>
                     <th>frequency</th>
                     <th>datetime</th>
@@ -685,7 +670,6 @@
           `);
         }
 
-        // Annotations table
         if (report.annotations && report.annotations.length > 0) {
           const annRows = report.annotations.map(a => {
             const fRange = (a.freqLower !== null && a.freqUpper !== null)
@@ -694,17 +678,17 @@
             const textParts = [a.label, a.comment].filter(Boolean).join(' — ');
             return `
               <tr>
-                <td class="kv-val val-mono">${a.sampleStart !== null ? E.formatInt(a.sampleStart) : '—'}</td>
-                <td class="kv-val val-mono">${a.sampleCount !== null ? E.formatInt(a.sampleCount) : '—'}</td>
-                <td class="kv-val val-mono">${esc(fRange)}</td>
-                <td class="kv-val">${textParts ? esc(textParts) : '—'}</td>
+                <td class="v v-mono nowrap">${a.sampleStart !== null ? E.formatInt(a.sampleStart) : '—'}</td>
+                <td class="v v-mono nowrap">${a.sampleCount !== null ? E.formatInt(a.sampleCount) : '—'}</td>
+                <td class="v v-mono">${esc(fRange)}</td>
+                <td class="v">${textParts ? esc(textParts) : '—'}</td>
               </tr>
             `;
           }).join('');
           sections.push(`
-            <div class="sheet-group">
+            <div class="sheet-section">
               <h3>Annotations (${report.annotations.length})</h3>
-              <table class="kv-table">
+              <table class="datasheet">
                 <thead>
                   <tr>
                     <th>sample_start</th>
@@ -719,18 +703,17 @@
           `);
         }
 
-        // Archive members
         if (report.file.archiveMembers && report.file.archiveMembers.length > 0) {
           const memRows = report.file.archiveMembers.map(m => `
             <tr>
-              <td class="kv-val val-mono">${esc(m.name)}</td>
-              <td class="kv-val val-mono">${esc(E.formatBytes(m.size))}</td>
+              <td class="v v-mono">${esc(m.name)}</td>
+              <td class="v v-mono">${esc(E.formatBytes(m.size))}</td>
             </tr>
           `).join('');
           sections.push(`
-            <div class="sheet-group">
+            <div class="sheet-section">
               <h3>Archive members (${report.file.archiveMembers.length})</h3>
-              <table class="kv-table">
+              <table class="datasheet">
                 <thead><tr><th>Member path</th><th>Size</th></tr></thead>
                 <tbody>${memRows}</tbody>
               </table>
@@ -739,29 +722,26 @@
         }
       }
 
-      // Structural Integrity checks
       const canVerifyHash = Boolean(report.file && report.file.localDataFile && report.file.declaredSha512);
       const checkRows = report.checks.map(c => {
         const statusLabel = c.status.toUpperCase().replace('-', ' ');
-        const tagClass = `check-tag check-${c.status}`;
+        const tagClass = `chk-${c.status}`;
         const hashBtn = (c.name === 'SHA-512 hash' && canVerifyHash && c.status === 'not-checked')
-          ? ` <button type="button" id="btnVerifyHash" class="btn btn-small" style="margin-left:8px;">Verify SHA-512</button>`
+          ? ` <button type="button" id="btnVerifyHash" class="ctrl" style="margin-left:6px;">Verify SHA-512</button>`
           : '';
         return `
           <tr>
-            <td class="kv-key">${esc(c.name)}</td>
-            <td style="width:110px;"><span class="${tagClass}">${esc(statusLabel)}</span></td>
-            <td class="kv-val">${esc(c.message)}${hashBtn}</td>
+            <td class="k">${esc(c.name)}</td>
+            <td style="width:104px;"><span class="${tagClass}">${esc(statusLabel)}</span></td>
+            <td class="v">${esc(c.message)}${hashBtn}</td>
           </tr>
         `;
       }).join('');
 
       sections.push(`
-        <div class="sheet-group">
+        <div class="sheet-section">
           <h3>Structural integrity</h3>
-          <table class="kv-table">
-            <tbody>${checkRows}</tbody>
-          </table>
+          <table class="datasheet"><tbody>${checkRows}</tbody></table>
         </div>
       `);
 
@@ -816,10 +796,10 @@
 
     _renderByteDiagramHtml(parsed, numChannels) {
       if (!parsed) {
-        return '<p class="kv-val val-unknown">Datatype is UNKNOWN or invalid — byte layout cannot be drawn.</p>';
+        return '<p class="v-unknown">Datatype is UNKNOWN or invalid — byte layout cannot be drawn.</p>';
       }
       if (!parsed.bytesPerComponent) {
-        return `<p class="byte-summary"><strong>${esc(parsed.raw)}</strong> uses ${parsed.componentBitWidth}-bit components (not byte-aligned per component).</p>`;
+        return `<p class="byte-desc"><code>${esc(parsed.raw)}</code> uses ${parsed.componentBitWidth}-bit components (not byte-aligned per component).</p>`;
       }
 
       const bpc = parsed.bytesPerComponent;
@@ -833,16 +813,16 @@
         if (isLE) {
           const lo = bIndex * 8;
           const hi = lo + 7;
-          const tag = bIndex === 0 ? ' (LSB)' : (bIndex === bpc - 1 ? ' (MSB)' : '');
-          return `bits ${hi}..${lo}${tag}`;
+          const tag = bIndex === 0 ? ' LSB' : (bIndex === bpc - 1 ? ' MSB' : '');
+          return `${hi}..${lo}${tag}`;
         }
         if (isBE) {
           const hi = (bpc - bIndex) * 8 - 1;
           const lo = hi - 7;
-          const tag = bIndex === 0 ? ' (MSB)' : (bIndex === bpc - 1 ? ' (LSB)' : '');
-          return `bits ${hi}..${lo}${tag}`;
+          const tag = bIndex === 0 ? ' MSB' : (bIndex === bpc - 1 ? ' LSB' : '');
+          return `${hi}..${lo}${tag}`;
         }
-        return `byte ${bIndex} (endianness unknown)`;
+        return `byte ${bIndex} (?)`;
       };
 
       let headers = '';
@@ -855,7 +835,7 @@
           cells += `
             <td class="${cssClass}">
               <strong>${esc(compLabel)}${bpc > 1 ? `[${b}]` : ''}</strong>
-              <span class="byte-bit-sub">${esc(bitLabel(b))}</span>
+              <span class="bit-sub">${esc(bitLabel(b))}</span>
             </td>
           `;
           offset++;
@@ -866,15 +846,15 @@
       for (let cIdx = 0; cIdx < renderChannels; cIdx++) {
         const chPrefix = ch > 1 ? `ch${cIdx} ` : '';
         if (parsed.isComplex) {
-          appendComponent(`${chPrefix}I`, 'byte-cell-i');
-          appendComponent(`${chPrefix}Q`, 'byte-cell-q');
+          appendComponent(`${chPrefix}I`, 'cell-i');
+          appendComponent(`${chPrefix}Q`, 'cell-q');
         } else {
-          appendComponent(`${chPrefix}R`, 'byte-cell-r');
+          appendComponent(`${chPrefix}R`, 'cell-r');
         }
       }
 
       const truncatedNote = ch > renderChannels
-        ? `<p class="stream-example">Showing first ${renderChannels} of ${ch} interleaved channels (${bytesPerFrame} bytes/frame total).</p>`
+        ? `<p class="stream-line">Showing first ${renderChannels} of ${ch} interleaved channels (${bytesPerFrame} bytes/frame total).</p>`
         : '';
 
       const streamOrder = parsed.isComplex
@@ -882,19 +862,19 @@
         : (ch === 1 ? 'R0 R1 R2 R3 …' : 'ch0_R0 ch1_R0 … ch0_R1 ch1_R1 …');
 
       return `
-        <p class="byte-summary">
+        <p class="byte-desc">
           <code>${esc(parsed.raw)}</code> — ${esc(parsed.fullDescription)},
-          <strong>${parsed.bitsPerChannelSample} bits (${parsed.bytesPerChannelSample} bytes)</strong> per ${parsed.isComplex ? 'complex ' : ''}sample${ch > 1 ? ` × ${ch} ch = ${bytesPerFrame} bytes/frame` : ''},
+          <strong>${parsed.bitsPerChannelSample} bits (${parsed.bytesPerChannelSample} bytes)</strong> per ${parsed.isComplex ? 'complex ' : ''}sample${ch > 1 ? ` × ${ch} ch = ${bytesPerFrame} bytes/frame` : ''};
           endianness: <code>${esc(parsed.endianness || 'UNKNOWN')}</code>.
         </p>
-        <div class="byte-strip-wrap">
-          <table class="byte-strip">
+        <div class="byte-wrap">
+          <table class="byte-diagram">
             <thead><tr>${headers}</tr></thead>
             <tbody><tr>${cells}</tr></tbody>
           </table>
         </div>
         ${truncatedNote}
-        <p class="stream-example">Stream order: <code>${esc(streamOrder)}</code></p>
+        <p class="stream-line">Byte stream order: <code>${esc(streamOrder)}</code></p>
       `;
     }
 
@@ -902,7 +882,7 @@
       const container = document.getElementById('byteLayoutOutput');
       if (!container) return;
       if (report.kind === 'collection') {
-        container.innerHTML = '<p class="kv-val val-unknown">SigMF Collections reference separate recording files and do not define a single binary sample layout.</p>';
+        container.innerHTML = '<p class="v-unknown">SigMF Collections reference separate recording files and do not define a single binary sample layout.</p>';
         return;
       }
       const ch = (report.encoding.channels && report.encoding.channels.value) || 1;
@@ -918,19 +898,19 @@
       const ch = Math.max(1, parseInt(document.getElementById('calcChannels').value, 10) || 1);
 
       if (!dtStr) {
-        out.innerHTML = '<p class="kv-val val-unknown">Enter a SigMF datatype above.</p>';
+        out.innerHTML = '<p class="v-unknown">Enter a SigMF datatype above.</p>';
         return;
       }
 
       const parsed = E.parseDatatype(dtStr);
       if (!parsed) {
-        out.innerHTML = `<div class="status-line status-invalid">Invalid SigMF datatype syntax: <code>${esc(dtStr)}</code>. Expected <code>(c|r)(i|u|f)&lt;bits&gt;[_le|_be]</code>.</div>`;
+        out.innerHTML = `<p class="status-row status-invalid"><span class="status-label">INVALID:</span> Syntax <code>${esc(dtStr)}</code> does not match <code>(c|r)(i|u|f)&lt;bits&gt;[_le|_be]</code>.</p>`;
         return;
       }
 
       let html = this._renderByteDiagramHtml(parsed, ch);
       if (parsed.warnings.length > 0) {
-        html += `<div class="status-line status-warning" style="margin-top:8px;">${esc(parsed.warnings.join(' '))}</div>`;
+        html += `<p class="status-row status-warning"><span class="status-label">WARNING:</span> ${esc(parsed.warnings.join(' '))}</p>`;
       }
 
       if (bytesStr && /^\d+$/.test(bytesStr) && parsed.bytesPerChannelSample) {
@@ -938,11 +918,12 @@
         const frameBytes = parsed.bytesPerChannelSample * ch;
         const samples = Math.floor(totalBytes / frameBytes);
         const rem = totalBytes % frameBytes;
-        const alignClass = rem === 0 ? 'status-ok' : 'status-invalid';
-        const alignMsg = rem === 0
-          ? `Aligned: ${E.formatInt(samples)} complete ${parsed.isComplex ? 'complex ' : ''}sample${samples === 1 ? '' : 's'} (${frameBytes} B/frame, 0 trailing bytes).`
-          : `Misaligned: ${E.formatInt(samples)} complete sample${samples === 1 ? '' : 's'} + ${rem} trailing byte${rem === 1 ? '' : 's'} (${E.formatInt(totalBytes)} mod ${frameBytes} = ${rem}).`;
-        html += `<div class="status-line ${alignClass}" style="margin-top:8px;">${esc(alignMsg)}</div>`;
+        const cls = rem === 0 ? 'status-ok' : 'status-invalid';
+        const lbl = rem === 0 ? 'ALIGNED' : 'MISALIGNED';
+        const msg = rem === 0
+          ? `${E.formatInt(samples)} complete ${parsed.isComplex ? 'complex ' : ''}sample${samples === 1 ? '' : 's'} (${frameBytes} B/frame, 0 trailing bytes).`
+          : `${E.formatInt(samples)} complete sample${samples === 1 ? '' : 's'} + ${rem} trailing byte${rem === 1 ? '' : 's'} (${E.formatInt(totalBytes)} mod ${frameBytes} = ${rem}).`;
+        html += `<p class="status-row ${cls}"><span class="status-label">${lbl}:</span> ${esc(msg)}</p>`;
       }
 
       out.innerHTML = html;

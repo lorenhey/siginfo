@@ -9,188 +9,205 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div class="page">
+  <div class="wrapper">
 
-    <header class="site-header">
-      <div class="brand">
+    <header class="masthead">
+      <div>
         <h1>SigInfo</h1>
-        <p class="tagline">MediaInfo for recorded RF signals and SigMF files</p>
+        <p class="subtitle">MediaInfo for recorded RF signals and SigMF files.</p>
       </div>
-      <nav class="top-nav" aria-label="Page navigation">
-        <a href="#inspector">Inspector</a>
-        <a href="#cli">CLI &amp; Python</a>
-        <a href="#notes">Notes</a>
+      <nav class="masthead-links" aria-label="Primary">
+        <a href="#inspector">Inspector</a><span class="sep">|</span>
+        <a href="#cli">CLI &amp; Python</a><span class="sep">|</span>
+        <a href="#notes">Notes</a><span class="sep">|</span>
         <a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
     </header>
 
-    <main>
-      <section id="inspector" aria-label="File inspector">
+    <div class="columns">
 
-        <!-- File picker & example selector -->
-        <div id="dropzone" class="input-bar">
-          <div class="file-controls">
-            <label for="fileInput" class="btn">Open file(s)…</label>
-            <input id="fileInput" type="file" multiple class="sr-only" accept=".sigmf-meta,.sigmf-data,.sigmf,.sigmf-collection,.json,.cu8,.ci8,.ru8,.ri8,.ci16,.cf32,.cf64,.raw,.bin,.dat,.iq">
-            <span class="drop-hint">or drop SigMF / raw IQ files here</span>
-          </div>
-          <div class="example-picker">
-            <label for="exampleSelect">Example:</label>
-            <select id="exampleSelect"></select>
-          </div>
-        </div>
+      <!-- Main column -->
+      <main class="main-col">
 
-        <!-- Optional raw assumptions (visible only for raw binary files) -->
-        <div id="rawControls" class="raw-bar hidden">
-          <p class="raw-bar-title">Raw binary assumptions (optional — blank fields stay <code>UNKNOWN</code>; supplied values are marked <code>user-supplied</code>)</p>
-          <div class="raw-fields">
-            <div class="field-group">
-              <label for="rawDatatype">SigMF datatype</label>
-              <input id="rawDatatype" type="text" placeholder="e.g. cu8, cf32_le" autocomplete="off" spellcheck="false">
+        <section id="inspector" aria-label="Recording inspector">
+
+          <!-- Optional raw assumptions (only visible for raw binary files) -->
+          <fieldset id="rawControls" class="plain-box hidden">
+            <legend>Raw binary assumptions</legend>
+            <p class="fieldset-note">Optional. Blank fields remain <code>UNKNOWN</code>; supplied fields are marked <code>user-supplied</code>.</p>
+            <div class="inline-form">
+              <label>
+                SigMF datatype
+                <input id="rawDatatype" type="text" placeholder="cu8, cf32_le" autocomplete="off" spellcheck="false">
+              </label>
+              <label>
+                Sample rate (S/s)
+                <input id="rawSampleRate" type="text" placeholder="2400000" autocomplete="off">
+              </label>
+              <label>
+                Center freq (Hz)
+                <input id="rawCenterFreq" type="text" placeholder="optional" autocomplete="off">
+              </label>
+              <label>
+                Channels
+                <input id="rawChannels" type="number" min="1" step="1" placeholder="1" class="short">
+              </label>
+              <button id="btnClearRaw" type="button" class="ctrl">Clear</button>
             </div>
-            <div class="field-group">
-              <label for="rawSampleRate">Sample rate (S/s)</label>
-              <input id="rawSampleRate" type="text" placeholder="e.g. 2400000" autocomplete="off">
+          </fieldset>
+
+          <!-- Active file title and plain status line -->
+          <div class="report-head">
+            <h2 id="reportTitle" class="report-file">Loading…</h2>
+            <p id="reportPaired" class="report-sub"></p>
+            <p id="statusLine" class="status-row"></p>
+          </div>
+
+          <!-- View switcher -->
+          <div class="view-strip">
+            <div class="view-links" role="tablist">
+              View:
+              <a href="#inspector" class="tab-link is-active" data-tab="structured" role="tab" aria-selected="true">Table</a><span class="sep">|</span>
+              <a href="#inspector" class="tab-link" data-tab="text" role="tab" aria-selected="false">Plain text</a><span class="sep">|</span>
+              <a href="#inspector" class="tab-link" data-tab="layout" role="tab" aria-selected="false">Byte layout</a><span class="sep">|</span>
+              <a href="#inspector" class="tab-link" data-tab="json" role="tab" aria-selected="false">Raw JSON</a>
             </div>
-            <div class="field-group">
-              <label for="rawCenterFreq">Center freq (Hz)</label>
-              <input id="rawCenterFreq" type="text" placeholder="optional" autocomplete="off">
+            <div class="view-tools">
+              <span id="copyFeedback" class="copy-msg" aria-live="polite"></span>
+              <button id="btnCopyText" type="button" class="ctrl">Copy text</button>
+              <button id="btnDownloadMeta" type="button" class="ctrl">Save .sigmf-meta</button>
             </div>
-            <div class="field-group">
-              <label for="rawChannels">Channels</label>
-              <input id="rawChannels" type="number" min="1" step="1" placeholder="1" class="short">
-            </div>
-            <button id="btnClearRaw" type="button" class="btn btn-small">Clear</button>
           </div>
-        </div>
 
-        <!-- Active file heading and structural status -->
-        <div class="report-header">
-          <div class="report-title-row">
-            <h2 id="reportTitle" class="report-title">Loading…</h2>
-            <span id="reportPaired" class="report-paired"></span>
+          <!-- View 1: Table -->
+          <div id="panel-structured" class="panel" role="tabpanel">
+            <div id="structuredOutput"></div>
           </div>
-          <div id="statusLine" class="status-line"></div>
-        </div>
 
-        <!-- View switcher -->
-        <div class="view-bar">
-          <div class="tabs" role="tablist">
-            <button type="button" class="tab-btn is-active" data-tab="structured" role="tab" aria-selected="true">Structured</button>
-            <button type="button" class="tab-btn" data-tab="text" role="tab" aria-selected="false">Plain text</button>
-            <button type="button" class="tab-btn" data-tab="layout" role="tab" aria-selected="false">Byte layout</button>
-            <button type="button" class="tab-btn" data-tab="json" role="tab" aria-selected="false">Raw JSON</button>
+          <!-- View 2: Plain text -->
+          <div id="panel-text" class="panel hidden" role="tabpanel">
+            <pre id="plainTextOutput" class="sheet-pre"></pre>
           </div>
-          <div class="view-actions">
-            <span id="copyFeedback" class="copy-feedback" aria-live="polite"></span>
-            <button id="btnCopyText" type="button" class="btn btn-small">Copy text</button>
-            <button id="btnDownloadMeta" type="button" class="btn btn-small">Download .sigmf-meta</button>
-          </div>
-        </div>
 
-        <!-- Panel 1: Structured report -->
-        <div id="panel-structured" class="panel" role="tabpanel">
-          <div id="structuredOutput"></div>
-        </div>
+          <!-- View 3: Byte layout & calculator -->
+          <div id="panel-layout" class="panel hidden" role="tabpanel">
+            <div id="byteLayoutOutput"></div>
 
-        <!-- Panel 2: Plain text report -->
-        <div id="panel-text" class="panel hidden" role="tabpanel">
-          <pre id="plainTextOutput" class="code-block"></pre>
-        </div>
-
-        <!-- Panel 3: Byte layout & Datatype scratchpad -->
-        <div id="panel-layout" class="panel hidden" role="tabpanel">
-          <div id="byteLayoutOutput"></div>
-
-          <div class="scratchpad">
-            <h3>Datatype &amp; alignment calculator</h3>
-            <p>Check any SigMF datatype syntax (e.g. <code>cu8</code>, <code>ci16_le</code>, <code>cf32_le</code>, <code>cf64_be</code>, <code>ri16_le</code>) and optional dataset byte size.</p>
-            <div class="raw-fields">
-              <div class="field-group">
-                <label for="calcDatatype">Datatype</label>
-                <input id="calcDatatype" type="text" value="cf32_le" autocomplete="off" spellcheck="false">
+            <fieldset class="plain-box">
+              <legend>Datatype &amp; alignment calculator</legend>
+              <p class="fieldset-note">Check any SigMF datatype (<code>cu8</code>, <code>ci16_le</code>, <code>cf32_le</code>, <code>cf64_be</code>, <code>ri16_le</code>) against a byte size.</p>
+              <div class="inline-form">
+                <label>
+                  Datatype
+                  <input id="calcDatatype" type="text" value="cf32_le" autocomplete="off" spellcheck="false">
+                </label>
+                <label>
+                  Dataset size (bytes)
+                  <input id="calcBytes" type="text" value="8000" autocomplete="off">
+                </label>
+                <label>
+                  Channels
+                  <input id="calcChannels" type="number" min="1" step="1" value="1" class="short">
+                </label>
               </div>
-              <div class="field-group">
-                <label for="calcBytes">Dataset size (bytes)</label>
-                <input id="calcBytes" type="text" value="8000" autocomplete="off">
-              </div>
-              <div class="field-group">
-                <label for="calcChannels">Channels</label>
-                <input id="calcChannels" type="number" min="1" step="1" value="1" class="short">
-              </div>
-            </div>
-            <div id="calcOutput" class="scratch-result"></div>
+              <div id="calcOutput" class="calc-out"></div>
+            </fieldset>
           </div>
-        </div>
 
-        <!-- Panel 4: Raw SigMF JSON -->
-        <div id="panel-json" class="panel hidden" role="tabpanel">
-          <pre id="rawJsonOutput" class="code-block json-block"></pre>
-        </div>
+          <!-- View 4: Raw JSON -->
+          <div id="panel-json" class="panel hidden" role="tabpanel">
+            <pre id="rawJsonOutput" class="sheet-pre json-pre"></pre>
+          </div>
 
-      </section>
+        </section>
 
-      <!-- CLI & Python usage -->
-      <section id="cli" class="doc-section">
-        <h2>CLI &amp; Python package</h2>
-        <p>
-          The repository includes a Python library, a command-line inspector (<code>siginfo</code>), and a minimal PySide6 desktop viewer (<code>siginfo-gui</code>).
-          Nothing is loaded into RAM when inspecting large recordings; sample counts and alignment are computed from filesystem metadata.
-        </p>
+        <!-- CLI & Python documentation -->
+        <section id="cli" class="doc-block">
+          <h2>CLI &amp; Python package</h2>
+          <p>
+            The repository provides a Python library, the <code>siginfo</code> command-line tool, and a minimal PySide6 viewer (<code>siginfo-gui</code>).
+            Sample counts, durations, and byte alignment are computed from filesystem metadata without reading sample payloads into memory.
+          </p>
 
-        <h3>Install from source</h3>
-        <pre class="code-block">git clone https://github.com/lorenhey/siginfo.git
+          <h3>Installation</h3>
+          <pre class="sheet-pre">git clone https://github.com/lorenhey/siginfo.git
 cd siginfo
 pip install -e .</pre>
 
-        <h3>Command-line usage</h3>
-        <pre class="code-block"># Inspect a SigMF recording (accepts either .sigmf-meta or .sigmf-data)
+          <h3>Usage</h3>
+          <pre class="sheet-pre"># Inspect a SigMF recording (accepts .sigmf-meta or .sigmf-data)
 siginfo inspect observation.sigmf-meta
 
-# Inspect a raw IQ file with explicit user-supplied assumptions
+# Inspect a raw binary with explicit assumptions
 siginfo inspect capture.cu8 --datatype cu8 --sample-rate 2400000
 
-# Verify SHA-512 hash on demand (only when explicitly requested)
+# Verify SHA-512 hash only when requested
 siginfo inspect observation.sigmf-meta --verify-hash
 
-# Batch inspect a directory, or export structured JSON
+# Batch inspect a directory, or print structured JSON
 siginfo inspect ./captures/
 siginfo inspect observation.sigmf-meta --json
 
-# Launch the local desktop viewer
+# Desktop viewer
 siginfo-gui</pre>
-      </section>
+        </section>
 
-      <!-- Scope & derivation rules -->
-      <section id="notes" class="doc-section">
-        <h2>Scope &amp; derivation notes</h2>
-        <div class="doc-grid">
-          <div>
-            <h3>What SigInfo reports</h3>
-            <p>
-              SigInfo answers one question: <em>how is this recording stored?</em>
-              It parses container and metadata fields, derives sample counts and durations with integer byte accounting, and checks structural alignment.
-            </p>
-            <p>
-              It deliberately does <strong>not</strong> compute FFTs, waterfalls, demodulation, or signal classification, and it does not guess missing metadata from filenames or byte contents. Missing values are reported as <code>UNKNOWN</code>.
-            </p>
-          </div>
-          <div>
-            <h3>Arithmetic &amp; provenance</h3>
-            <ul class="doc-list">
-              <li><code>sample_count = ⌊usable_bytes / bytes_per_frame⌋</code></li>
-              <li><code>remainder = usable_bytes mod bytes_per_frame</code> (must be <code>0</code> for complete samples)</li>
-              <li><code>duration = sample_count / </code><i>f</i><sub>s</sub> (requires declared or supplied sample rate)</li>
-              <li>Complex IQ nominal span equals <i>f</i><sub>s</sub> over [<i>f</i><sub>c</sub> − <i>f</i><sub>s</sub>/2, <i>f</i><sub>c</sub> + <i>f</i><sub>s</sub>/2]; real-valued data reports Nyquist limit <i>f</i><sub>s</sub>/2.</li>
-              <li>Source labels: <code>declared</code> (metadata), <code>derived</code> (exact math), <code>user-supplied</code> (manual raw input), <code>default</code> (SigMF default), <code>unknown</code>.</li>
-            </ul>
-          </div>
+        <!-- Technical notes -->
+        <section id="notes" class="doc-block">
+          <h2>Scope &amp; derivation notes</h2>
+          <p>
+            SigInfo answers a single question: <em>how is this recording stored?</em>
+            It reports container format, sample encoding, byte layout, sampling parameters, RF metadata, capture segments, annotations, and structural consistency.
+            It does not perform FFTs, waterfall plots, demodulation, or signal classification, and it never guesses missing metadata from filenames or byte contents. Anything absent is printed as <code>UNKNOWN</code>.
+          </p>
+          <ul>
+            <li><code>sample_count = ⌊usable_bytes / bytes_per_frame⌋</code></li>
+            <li><code>remainder = usable_bytes mod bytes_per_frame</code> (must be <code>0</code> for complete samples)</li>
+            <li><code>duration = sample_count / </code><i>f</i><sub>s</sub> (requires declared or supplied sample rate)</li>
+            <li>Complex IQ nominal span is <i>f</i><sub>s</sub> across [<i>f</i><sub>c</sub> − <i>f</i><sub>s</sub>/2, <i>f</i><sub>c</sub> + <i>f</i><sub>s</sub>/2]; real-valued captures report Nyquist limit <i>f</i><sub>s</sub>/2.</li>
+            <li>Provenance column: <code>declared</code> (in metadata), <code>derived</code> (exact arithmetic), <code>user-supplied</code> (manual raw input), <code>default</code> (SigMF default), <code>unknown</code>.</li>
+          </ul>
+          <p>
+            <strong>Local execution:</strong> files selected or dropped on this page stay inside your browser.
+            For <code>.sigmf-data</code> and raw binaries, only <code>File.size</code> is read unless you click <em>Verify SHA-512</em>.
+            For <code>.sigmf</code> tar archives, only 512-byte tar headers and the <code>.sigmf-meta</code> text entry are read.
+          </p>
+        </section>
+
+      </main>
+
+      <!-- Right sidebar (SQLite / ExifTool style) -->
+      <aside class="side-col" aria-label="Files and examples">
+
+        <div class="side-box">
+          <h2>Inspect local file(s)</h2>
+          <label for="fileInput" class="ctrl">Choose file(s)…</label>
+          <input id="fileInput" type="file" multiple class="sr-only" accept=".sigmf-meta,.sigmf-data,.sigmf,.sigmf-collection,.json,.cu8,.ci8,.ru8,.ri8,.ci16,.cf32,.cf64,.raw,.bin,.dat,.iq">
+          <p>
+            Or drag &amp; drop anywhere on this page:
+            <code>.sigmf-meta</code> + <code>.sigmf-data</code> pair, <code>.sigmf</code> archive, <code>.sigmf-collection</code>, or raw IQ.
+          </p>
         </div>
-        <p style="margin-top: 12px; color: var(--text-muted);">
-          <strong>Local-only inspection:</strong> files opened on this page never leave your browser. For <code>.sigmf-data</code> and raw binary files, only <code>File.size</code> is read unless you click <em>Verify SHA-512</em>. For <code>.sigmf</code> tar archives, only 512-byte tar headers and the <code>.sigmf-meta</code> entry are read.
-        </p>
-      </section>
-    </main>
+
+        <div class="side-box">
+          <h2>Example fixtures</h2>
+          <ul id="exampleList" class="example-list"></ul>
+        </div>
+
+        <div class="side-box">
+          <h2>References</h2>
+          <ul class="side-links">
+            <li><a href="#inspector">Inspector</a></li>
+            <li><a href="#cli">CLI &amp; Python</a></li>
+            <li><a href="#notes">Scope &amp; notes</a></li>
+            <li><a href="https://sigmf.org/" target="_blank" rel="noopener noreferrer">SigMF specification</a></li>
+            <li><a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer">Source on GitHub</a></li>
+          </ul>
+        </div>
+
+      </aside>
+
+    </div>
 
     <footer class="site-footer">
       <span>SigInfo — MIT License</span>
