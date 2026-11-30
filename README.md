@@ -70,4 +70,6 @@ pytest tests/ -v
 
 ## License
 
-MIT
+All original source code, documentation, test fixtures, and static web assets in this repository are dedicated to the public domain under **[CC0 1.0 Universal (CC0-1.0)](LICENSE)** ([creativecommons.org/publicdomain/zero/1.0](https://creativecommons.org/publicdomain/zero/1.0/)). To the extent possible under law, all copyright and related or neighboring rights to this work are waived worldwide.
+
+The static web inspector (`index.html`, `css/`, `js/`) has zero third-party dependencies. External Python libraries installed separately via `pip` (`pydantic`, `typer`, `rich`, `PySide6`, and `pytest` for tests) remain under their own licenses.
