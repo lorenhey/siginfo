@@ -1,384 +1,206 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SigInfo v2.0.0 — MediaInfo para Grabaciones de RF y Archivos SigMF</title>
-  <meta name="description" content="MediaInfo para señales de radiofrecuencia (RF), capturas SDR, archivos SigMF y flujos de muestras I/Q. Inspección metrológica de datatypes, cálculo de duración, alineación de bytes y espectro FFT.">
-  
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- FontAwesome -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <!-- KaTeX -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-
-  <!-- Custom Stylesheet -->
+  <title>SigInfo — MediaInfo for recorded RF signals</title>
+  <meta name="description" content="Inspect SigMF recordings, archives, collections, and raw IQ files. Reports encoding, byte geometry, sample count, duration, RF metadata, and structural consistency.">
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="flex flex-col min-h-screen text-slate-100 antialiased selection:bg-cyan-500 selection:text-white">
+<body>
+  <div class="page">
 
-  <!-- Header -->
-  <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-50 backdrop-blur shadow-md">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex items-center justify-between h-16">
-        
-        <!-- Branding -->
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-cyan-500 to-sky-600 flex items-center justify-center text-white text-xl shadow-lg shadow-cyan-500/20">
-            <i class="fa-solid fa-wave-square"></i>
+    <header class="site-header">
+      <div class="brand">
+        <h1>SigInfo</h1>
+        <p class="tagline">MediaInfo for recorded RF signals and SigMF files</p>
+      </div>
+      <nav class="top-nav" aria-label="Page navigation">
+        <a href="#inspector">Inspector</a>
+        <a href="#cli">CLI &amp; Python</a>
+        <a href="#notes">Notes</a>
+        <a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section id="inspector" aria-label="File inspector">
+
+        <!-- File picker & example selector -->
+        <div id="dropzone" class="input-bar">
+          <div class="file-controls">
+            <label for="fileInput" class="btn">Open file(s)…</label>
+            <input id="fileInput" type="file" multiple class="sr-only" accept=".sigmf-meta,.sigmf-data,.sigmf,.sigmf-collection,.json,.cu8,.ci8,.ru8,.ri8,.ci16,.cf32,.cf64,.raw,.bin,.dat,.iq">
+            <span class="drop-hint">or drop SigMF / raw IQ files here</span>
+          </div>
+          <div class="example-picker">
+            <label for="exampleSelect">Example:</label>
+            <select id="exampleSelect"></select>
+          </div>
+        </div>
+
+        <!-- Optional raw assumptions (visible only for raw binary files) -->
+        <div id="rawControls" class="raw-bar hidden">
+          <p class="raw-bar-title">Raw binary assumptions (optional — blank fields stay <code>UNKNOWN</code>; supplied values are marked <code>user-supplied</code>)</p>
+          <div class="raw-fields">
+            <div class="field-group">
+              <label for="rawDatatype">SigMF datatype</label>
+              <input id="rawDatatype" type="text" placeholder="e.g. cu8, cf32_le" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group">
+              <label for="rawSampleRate">Sample rate (S/s)</label>
+              <input id="rawSampleRate" type="text" placeholder="e.g. 2400000" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label for="rawCenterFreq">Center freq (Hz)</label>
+              <input id="rawCenterFreq" type="text" placeholder="optional" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label for="rawChannels">Channels</label>
+              <input id="rawChannels" type="number" min="1" step="1" placeholder="1" class="short">
+            </div>
+            <button id="btnClearRaw" type="button" class="btn btn-small">Clear</button>
+          </div>
+        </div>
+
+        <!-- Active file heading and structural status -->
+        <div class="report-header">
+          <div class="report-title-row">
+            <h2 id="reportTitle" class="report-title">Loading…</h2>
+            <span id="reportPaired" class="report-paired"></span>
+          </div>
+          <div id="statusLine" class="status-line"></div>
+        </div>
+
+        <!-- View switcher -->
+        <div class="view-bar">
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab-btn is-active" data-tab="structured" role="tab" aria-selected="true">Structured</button>
+            <button type="button" class="tab-btn" data-tab="text" role="tab" aria-selected="false">Plain text</button>
+            <button type="button" class="tab-btn" data-tab="layout" role="tab" aria-selected="false">Byte layout</button>
+            <button type="button" class="tab-btn" data-tab="json" role="tab" aria-selected="false">Raw JSON</button>
+          </div>
+          <div class="view-actions">
+            <span id="copyFeedback" class="copy-feedback" aria-live="polite"></span>
+            <button id="btnCopyText" type="button" class="btn btn-small">Copy text</button>
+            <button id="btnDownloadMeta" type="button" class="btn btn-small">Download .sigmf-meta</button>
+          </div>
+        </div>
+
+        <!-- Panel 1: Structured report -->
+        <div id="panel-structured" class="panel" role="tabpanel">
+          <div id="structuredOutput"></div>
+        </div>
+
+        <!-- Panel 2: Plain text report -->
+        <div id="panel-text" class="panel hidden" role="tabpanel">
+          <pre id="plainTextOutput" class="code-block"></pre>
+        </div>
+
+        <!-- Panel 3: Byte layout & Datatype scratchpad -->
+        <div id="panel-layout" class="panel hidden" role="tabpanel">
+          <div id="byteLayoutOutput"></div>
+
+          <div class="scratchpad">
+            <h3>Datatype &amp; alignment calculator</h3>
+            <p>Check any SigMF datatype syntax (e.g. <code>cu8</code>, <code>ci16_le</code>, <code>cf32_le</code>, <code>cf64_be</code>, <code>ri16_le</code>) and optional dataset byte size.</p>
+            <div class="raw-fields">
+              <div class="field-group">
+                <label for="calcDatatype">Datatype</label>
+                <input id="calcDatatype" type="text" value="cf32_le" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field-group">
+                <label for="calcBytes">Dataset size (bytes)</label>
+                <input id="calcBytes" type="text" value="8000" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label for="calcChannels">Channels</label>
+                <input id="calcChannels" type="number" min="1" step="1" value="1" class="short">
+              </div>
+            </div>
+            <div id="calcOutput" class="scratch-result"></div>
+          </div>
+        </div>
+
+        <!-- Panel 4: Raw SigMF JSON -->
+        <div id="panel-json" class="panel hidden" role="tabpanel">
+          <pre id="rawJsonOutput" class="code-block json-block"></pre>
+        </div>
+
+      </section>
+
+      <!-- CLI & Python usage -->
+      <section id="cli" class="doc-section">
+        <h2>CLI &amp; Python package</h2>
+        <p>
+          The repository includes a Python library, a command-line inspector (<code>siginfo</code>), and a minimal PySide6 desktop viewer (<code>siginfo-gui</code>).
+          Nothing is loaded into RAM when inspecting large recordings; sample counts and alignment are computed from filesystem metadata.
+        </p>
+
+        <h3>Install from source</h3>
+        <pre class="code-block">git clone https://github.com/lorenhey/siginfo.git
+cd siginfo
+pip install -e .</pre>
+
+        <h3>Command-line usage</h3>
+        <pre class="code-block"># Inspect a SigMF recording (accepts either .sigmf-meta or .sigmf-data)
+siginfo inspect observation.sigmf-meta
+
+# Inspect a raw IQ file with explicit user-supplied assumptions
+siginfo inspect capture.cu8 --datatype cu8 --sample-rate 2400000
+
+# Verify SHA-512 hash on demand (only when explicitly requested)
+siginfo inspect observation.sigmf-meta --verify-hash
+
+# Batch inspect a directory, or export structured JSON
+siginfo inspect ./captures/
+siginfo inspect observation.sigmf-meta --json
+
+# Launch the local desktop viewer
+siginfo-gui</pre>
+      </section>
+
+      <!-- Scope & derivation rules -->
+      <section id="notes" class="doc-section">
+        <h2>Scope &amp; derivation notes</h2>
+        <div class="doc-grid">
+          <div>
+            <h3>What SigInfo reports</h3>
+            <p>
+              SigInfo answers one question: <em>how is this recording stored?</em>
+              It parses container and metadata fields, derives sample counts and durations with integer byte accounting, and checks structural alignment.
+            </p>
+            <p>
+              It deliberately does <strong>not</strong> compute FFTs, waterfalls, demodulation, or signal classification, and it does not guess missing metadata from filenames or byte contents. Missing values are reported as <code>UNKNOWN</code>.
+            </p>
           </div>
           <div>
-            <div class="flex items-center gap-2">
-              <span class="text-lg font-bold tracking-tight text-white font-mono">SigInfo</span>
-              <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 font-mono">v2.0.0</span>
-            </div>
-            <p class="text-xs text-slate-400 hidden sm:block">MediaInfo para Grabaciones de Radiofrecuencia (RF) y Muestras I/Q</p>
+            <h3>Arithmetic &amp; provenance</h3>
+            <ul class="doc-list">
+              <li><code>sample_count = ⌊usable_bytes / bytes_per_frame⌋</code></li>
+              <li><code>remainder = usable_bytes mod bytes_per_frame</code> (must be <code>0</code> for complete samples)</li>
+              <li><code>duration = sample_count / </code><i>f</i><sub>s</sub> (requires declared or supplied sample rate)</li>
+              <li>Complex IQ nominal span equals <i>f</i><sub>s</sub> over [<i>f</i><sub>c</sub> − <i>f</i><sub>s</sub>/2, <i>f</i><sub>c</sub> + <i>f</i><sub>s</sub>/2]; real-valued data reports Nyquist limit <i>f</i><sub>s</sub>/2.</li>
+              <li>Source labels: <code>declared</code> (metadata), <code>derived</code> (exact math), <code>user-supplied</code> (manual raw input), <code>default</code> (SigMF default), <code>unknown</code>.</li>
+            </ul>
           </div>
         </div>
+        <p style="margin-top: 12px; color: var(--text-muted);">
+          <strong>Local-only inspection:</strong> files opened on this page never leave your browser. For <code>.sigmf-data</code> and raw binary files, only <code>File.size</code> is read unless you click <em>Verify SHA-512</em>. For <code>.sigmf</code> tar archives, only 512-byte tar headers and the <code>.sigmf-meta</code> entry are read.
+        </p>
+      </section>
+    </main>
 
-        <!-- Navigation Tabs -->
-        <nav class="hidden md:flex space-x-1">
-          <button class="nav-tab-btn active-tab px-3 py-2 text-xs font-semibold rounded-t flex items-center gap-1.5 transition" data-tab="inspect">
-            <i class="fa-solid fa-list-check"></i> Metadatos & Procedencia
-          </button>
-          <button class="nav-tab-btn inactive-tab px-3 py-2 text-xs font-semibold rounded-t flex items-center gap-1.5 transition" data-tab="signal">
-            <i class="fa-solid fa-chart-line"></i> I/Q & Espectro FFT
-          </button>
-          <button class="nav-tab-btn inactive-tab px-3 py-2 text-xs font-semibold rounded-t flex items-center gap-1.5 transition" data-tab="geometry">
-            <i class="fa-solid fa-microchip"></i> Geometría de Bytes
-          </button>
-          <button class="nav-tab-btn inactive-tab px-3 py-2 text-xs font-semibold rounded-t flex items-center gap-1.5 transition" data-tab="schema">
-            <i class="fa-solid fa-code"></i> Esquema SigMF
-          </button>
-          <button class="nav-tab-btn inactive-tab px-3 py-2 text-xs font-semibold rounded-t flex items-center gap-1.5 transition" data-tab="cli">
-            <i class="fa-solid fa-terminal"></i> Terminal CLI
-          </button>
-          <button class="nav-tab-btn inactive-tab px-3 py-2 text-xs font-semibold rounded-t flex items-center gap-1.5 transition" data-tab="treatise">
-            <i class="fa-solid fa-book"></i> Tratado Metrológico
-          </button>
-        </nav>
+    <footer class="site-footer">
+      <span>SigInfo — MIT License</span>
+      <span><a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer">github.com/lorenhey/siginfo</a></span>
+    </footer>
 
-        <!-- Action Buttons -->
-        <div class="flex items-center gap-2">
-          <button id="btnExportMeta" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition flex items-center gap-1.5">
-            <i class="fa-solid fa-file-arrow-down text-cyan-400"></i>
-            <span>SigMF JSON</span>
-          </button>
-          <button id="btnExportCSV" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-800 text-cyan-300 transition flex items-center gap-1.5">
-            <i class="fa-solid fa-table"></i>
-            <span>Muestras CSV</span>
-          </button>
-          <a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-white p-2 text-sm" title="Repositorio en GitHub">
-            <i class="fa-brands fa-github text-lg"></i>
-          </a>
-        </div>
-      </div>
-    </div>
+  </div>
 
-    <!-- Mobile Tabs (Horizontal Scroll) -->
-    <div class="md:hidden flex overflow-x-auto px-2 border-t border-slate-800 py-1 space-x-1 bg-slate-950">
-      <button class="nav-tab-btn active-tab px-2.5 py-1 text-xs whitespace-nowrap rounded" data-tab="inspect">Metadatos</button>
-      <button class="nav-tab-btn inactive-tab px-2.5 py-1 text-xs whitespace-nowrap rounded" data-tab="signal">I/Q & FFT</button>
-      <button class="nav-tab-btn inactive-tab px-2.5 py-1 text-xs whitespace-nowrap rounded" data-tab="geometry">Geometría</button>
-      <button class="nav-tab-btn inactive-tab px-2.5 py-1 text-xs whitespace-nowrap rounded" data-tab="schema">SigMF JSON</button>
-      <button class="nav-tab-btn inactive-tab px-2.5 py-1 text-xs whitespace-nowrap rounded" data-tab="cli">CLI</button>
-      <button class="nav-tab-btn inactive-tab px-2.5 py-1 text-xs whitespace-nowrap rounded" data-tab="treatise">Tratado</button>
-    </div>
-  </header>
-
-  <!-- Main Container -->
-  <main class="flex-grow max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-
-    <!-- Top Controls & Observation Banner -->
-    <section class="bg-slate-900 p-5 rounded-xl border border-slate-800 space-y-4 shadow-lg">
-      <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div>
-          <div class="flex items-center gap-3">
-            <h2 id="recTitle" class="text-lg font-bold text-white">Cargando grabación...</h2>
-            <div id="alignBadge" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">
-              ESTRUCTURA ÍNTEGRA
-            </div>
-          </div>
-          <p id="recDesc" class="text-xs text-slate-400 mt-1 max-w-3xl leading-relaxed"></p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-          <div class="w-full sm:w-auto">
-            <label for="catalogSelect" class="block text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Grabación SDR Benchmark</label>
-            <select id="catalogSelect" class="w-full sm:w-80 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 outline-none focus:border-cyan-500">
-              <!-- Populated via JS -->
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <!-- File Drag and Drop Zone -->
-      <div id="fileDropzone" class="border-2 border-dashed border-slate-700/80 hover:border-cyan-500/60 rounded-lg p-3 text-center bg-slate-950/40 cursor-pointer transition">
-        <div class="flex items-center justify-center gap-2 text-xs text-slate-400">
-          <i class="fa-solid fa-cloud-arrow-up text-cyan-400"></i>
-          <span>Arrastre un archivo <strong>.sigmf-meta</strong>, <strong>.sigmf-data</strong> o binario IQ local para inspección instantánea</span>
-        </div>
-        <input type="file" id="fileInput" class="hidden" accept=".sigmf-meta,.sigmf-data,.bin,.raw,.dat,.json">
-      </div>
-    </section>
-
-    <!-- Quick Metrics Grid -->
-    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-      <div class="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-col justify-between">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Formato de Muestra</span>
-        <span id="metricDatatype" class="text-lg font-bold font-mono text-cyan-400 mt-1">--</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">SigMF datatype</span>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-col justify-between">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Tasa de Muestreo</span>
-        <span id="metricSampleRate" class="text-lg font-bold font-mono text-white mt-1">--</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">$f_s$ de adquisición</span>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-col justify-between">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Frecuencia Central</span>
-        <span id="metricCenterFreq" class="text-lg font-bold font-mono text-amber-400 mt-1">--</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">$f_c$ oscilador local</span>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-col justify-between">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Muestras Totales</span>
-        <span id="metricSampleCount" class="text-lg font-bold font-mono text-white mt-1">--</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">Muestras I/Q enteras</span>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-col justify-between">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Duración Temporal</span>
-        <span id="metricDuration" class="text-lg font-bold font-mono text-emerald-400 mt-1">--</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">Span temporal ($N / f_s$)</span>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-col justify-between">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Ancho de Banda</span>
-        <span id="metricBandwidth" class="text-lg font-bold font-mono text-sky-400 mt-1">--</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">Límite de Nyquist</span>
-      </div>
-    </section>
-
-    <!-- ============================================== -->
-    <!-- TAB 1: METADATA & PROVENANCE INSPECTOR -->
-    <!-- ============================================== -->
-    <section id="tab-inspect" class="tab-content space-y-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-lg">
-        <div class="p-4 border-b border-slate-800 flex justify-between items-center flex-wrap gap-2">
-          <div>
-            <h3 class="text-sm font-bold text-white flex items-center gap-2">
-              <i class="fa-solid fa-clipboard-check text-cyan-400"></i> Informe Metrológico de Grabación RF
-            </h3>
-            <p class="text-xs text-slate-400 mt-0.5">Cada valor incluye su etiqueta de procedencia epistemológica estricta.</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-800">DECLARED: Explícito</span>
-            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-950 text-sky-300 border border-sky-800">DERIVED: Calculado</span>
-          </div>
-        </div>
-
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead>
-              <tr class="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider text-[11px]">
-                <th class="py-3 px-4">Parámetro / Metadato</th>
-                <th class="py-3 px-4">Valor Medido / Calculado</th>
-                <th class="py-3 px-4 w-36">Procedencia</th>
-                <th class="py-3 px-4">Fundamento Metrológico</th>
-              </tr>
-            </thead>
-            <tbody id="metadataTableBody">
-              <!-- Populated dynamically via JS -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============================================== -->
-    <!-- TAB 2: I/Q CONSTELLATION & SPECTRUM FFT -->
-    <!-- ============================================== -->
-    <section id="tab-signal" class="tab-content hidden space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        <!-- Constellation Canvas Card -->
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between shadow-lg">
-          <div class="flex justify-between items-center mb-3">
-            <div>
-              <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                <i class="fa-solid fa-circle-dot text-cyan-400"></i> Diagrama de Constelación I/Q
-              </h3>
-              <p class="text-xs text-slate-400">Mapeo ortogonal En Fase ($I$) vs Cuadratura ($Q$).</p>
-            </div>
-            <span class="text-[11px] font-mono text-cyan-400">1024 muestras</span>
-          </div>
-
-          <div class="relative w-full aspect-square max-h-[380px] mx-auto bg-slate-950 rounded-lg overflow-hidden border border-slate-800">
-            <canvas id="constellationCanvas" class="w-full h-full block"></canvas>
-          </div>
-        </div>
-
-        <!-- Spectrum FFT PSD Card -->
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between shadow-lg">
-          <div class="flex justify-between items-center mb-3">
-            <div>
-              <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                <i class="fa-solid fa-chart-area text-sky-400"></i> Densidad Espectral de Potencia (FFT PSD)
-              </h3>
-              <p class="text-xs text-slate-400">Transformada de Fourier calibrada en dBFS sobre banda Nyquist.</p>
-            </div>
-            <span class="text-[11px] font-mono text-sky-400">FFT: 512 bins</span>
-          </div>
-
-          <div class="relative w-full aspect-square max-h-[380px] mx-auto bg-slate-950 rounded-lg overflow-hidden border border-slate-800">
-            <canvas id="spectrumCanvas" class="w-full h-full block"></canvas>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- ============================================== -->
-    <!-- TAB 3: BYTE PACKING GEOMETRY -->
-    <!-- ============================================== -->
-    <section id="tab-geometry" class="tab-content hidden space-y-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-4">
-        <div>
-          <h3 class="text-sm font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-layer-group text-cyan-400"></i> Geometría de Empaquetado Binario de Muestras
-          </h3>
-          <p class="text-xs text-slate-400 mt-1">Disposición exacta de bits, orden de bytes en memoria (endianness) y componentes I/Q para decodificadores.</p>
-        </div>
-
-        <div id="bytePackingContainer">
-          <!-- Populated dynamically via JS -->
-        </div>
-      </div>
-    </section>
-
-    <!-- ============================================== -->
-    <!-- TAB 4: SIGMF JSON SCHEMA -->
-    <!-- ============================================== -->
-    <section id="tab-schema" class="tab-content hidden space-y-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-3">
-        <div class="flex justify-between items-center">
-          <div>
-            <h3 class="text-sm font-bold text-white flex items-center gap-2">
-              <i class="fa-solid fa-file-code text-cyan-400"></i> Manifiesto de Metadatos SigMF (.sigmf-meta)
-            </h3>
-            <p class="text-xs text-slate-400">Estructura JSON estandarizada conforme a la especificación SigMF v1.0.</p>
-          </div>
-          <button onclick="navigator.clipboard.writeText(document.getElementById('metaJsonPreview').textContent); alert('JSON copiado al portapapeles');" 
-                  class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition">
-            <i class="fa-solid fa-copy mr-1"></i> Copiar JSON
-          </button>
-        </div>
-
-        <pre id="metaJsonPreview" class="json-pre"></pre>
-      </div>
-    </section>
-
-    <!-- ============================================== -->
-    <!-- TAB 5: CLI TERMINAL -->
-    <!-- ============================================== -->
-    <section id="tab-cli" class="tab-content hidden space-y-4">
-      <div class="terminal-window">
-        <div class="terminal-header">
-          <div class="window-dots">
-            <span class="dot dot-red"></span>
-            <span class="dot dot-yellow"></span>
-            <span class="dot dot-green"></span>
-          </div>
-          <span class="terminal-title">SigInfo Interactive Shell — bash v5.2</span>
-          <span style="font-size: 0.72rem; color: #64748b; font-family: var(--font-mono);">RF Meta Metrology Core</span>
-        </div>
-        <div id="cliOutput" class="terminal-output">
-          <!-- CLI Output injected via JS -->
-        </div>
-        <div class="terminal-input-bar">
-          <span class="terminal-prompt">siginfo:~$</span>
-          <input type="text" id="cliInput" class="terminal-input" placeholder="Escriba 'help' o un comando..." autocomplete="off" spellcheck="false">
-        </div>
-      </div>
-    </section>
-
-    <!-- ============================================== -->
-    <!-- TAB 6: THEORETICAL TREATISE & METROLOGY -->
-    <!-- ============================================== -->
-    <section id="tab-treatise" class="tab-content hidden space-y-6">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg space-y-6">
-        <div>
-          <h3 class="text-base font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-book-bookmark text-cyan-400"></i> Tratado Metrológico de Grabaciones de Radiofrecuencia
-          </h3>
-          <p class="text-xs text-slate-400 mt-1">Principios de muestreo en cuadratura, especificación SigMF y consistencia física.</p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-slate-300 leading-relaxed">
-          <div class="space-y-3 bg-slate-950/60 p-4 rounded-lg border border-slate-800">
-            <h4 class="font-bold text-cyan-400 text-sm">1. Muestreo en Cuadratura (I/Q) y Teorema de Nyquist</h4>
-            <p>
-              Una señal de banda base analítica $x(t) = I(t) + j Q(t)$ descompone la oscilación en dos componentes ortogonales separadas por $90^\circ$ de fase.
-            </p>
-            <p>
-              A diferencia de las señales reales donde el ancho de banda es $f_s / 2$, en las señales complejas la información espectral no es redundante:
-            </p>
-            <div class="p-2.5 rounded bg-slate-900 font-mono text-cyan-300">
-              $$\text{BW}_{\text{complex}} = f_s, \quad f \in \left[f_c - \frac{f_s}{2}, \, f_c + \frac{f_s}{2}\right]$$
-            </div>
-            <p>
-              El número total de muestras complejas deriva exactamente del tamaño del archivo $S$ y los bytes por muestra:
-            </p>
-            <div class="p-2.5 rounded bg-slate-900 font-mono text-cyan-300">
-              $$N = \frac{\text{Tamaño en Bytes}}{\text{Bytes por Muestra}}, \quad T_{\text{dur}} = \frac{N}{f_s}$$
-            </div>
-          </div>
-
-          <div class="space-y-3 bg-slate-950/60 p-4 rounded-lg border border-slate-800">
-            <h4 class="font-bold text-sky-400 text-sm">2. Alineación de Bytes y Verificación de Integridad</h4>
-            <p>
-              En una captura digital no corrupta, la longitud total del archivo en bytes debe ser un múltiplo entero exacto del tamaño de una muestra unitaria:
-            </p>
-            <div class="p-2.5 rounded bg-slate-900 font-mono text-sky-300">
-              $$\text{Resto} = \text{FileSize}_{\text{bytes}} \pmod{\text{BytesPerSample}} = 0$$
-            </div>
-            <p>
-              Si $\text{Resto} > 0$, el archivo contiene bytes huérfanos que provocan desfases catastróficos en el entrelazado I/Q al decodificar.
-            </p>
-            <h4 class="font-bold text-sky-400 text-sm mt-4">3. Ontología de Procedencia de Datos</h4>
-            <p>
-              • <strong>DECLARED:</strong> Dato explícito en metadatos (e.g. <code>core:sample_rate</code>).<br>
-              • <strong>DERIVED:</strong> Deducido matemáticamente sin inferencias (e.g. duración $N/f_s$).<br>
-              • <strong>UNKNOWN:</strong> Desconocido; SigInfo jamás adivina ni asume valores sin verificación.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-  </main>
-
-  <!-- Footer -->
-  <footer class="bg-slate-950 border-t border-slate-800 py-6 text-center text-xs text-slate-500 mt-8">
-    <p><strong>SigInfo v2.0.0</strong> — MediaInfo para Grabaciones de RF, Archivos SigMF y Flujos de Muestras I/Q.</p>
-    <p class="mt-1">Desarrollado para observatorios astronómicos, radioaficionados e ingeniería de telecomunicaciones SDR.</p>
-    <div class="flex justify-center gap-4 mt-2">
-      <a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">Repositorio GitHub</a>
-      <a href="https://github.com/lorenhey" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">GitHub @lorenhey</a>
-      <a href="https://lorenhey.github.io/siginfo/" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">GitHub Pages</a>
-    </div>
-  </footer>
-
-  <!-- Application Scripts -->
   <script src="js/sig-engine.js"></script>
   <script src="js/sig-catalog.js"></script>
-  <script src="js/sig-plotter.js"></script>
-  <script src="js/sig-cli.js"></script>
   <script src="js/sig-app.js"></script>
 </body>
 </html>

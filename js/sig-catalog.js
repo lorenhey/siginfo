@@ -1,311 +1,259 @@
 /**
- * SigInfo - Benchmark Catalog of SDR & RF Captures
- * Preconfigured SigMF recordings across common SDR datatypes (cu8, ci8, ci16_le, cf32_le).
+ * SigInfo — Example Fixtures
+ * Realistic metadata and byte-size test cases covering common SigMF structures,
+ * edge cases (missing fields, truncated datasets, real-valued samples, future spec versions),
+ * raw binary files, and SigMF Collections.
  */
 
 (function (window) {
   'use strict';
 
-  function generateSampleBuffer(config) {
-    const { datatype, nSamples, signalType, remainderBytes = 0 } = config;
-    const isComplex = datatype.startsWith('c');
-    const isFloat = datatype.includes('f');
-    const bitWidth = parseInt(datatype.match(/\d+/)[0], 10);
-    const bytesPerComponent = bitWidth / 8;
-    const bytesPerSample = (isComplex ? 2 : 1) * bytesPerComponent;
-
-    const totalBytes = nSamples * bytesPerSample + remainderBytes;
-    const buffer = new ArrayBuffer(totalBytes);
-    const view = new DataView(buffer);
-
-    let offset = 0;
-    for (let s = 0; s < nSamples; s++) {
-      const t = s / nSamples;
-      let iVal = 0.0;
-      let qVal = 0.0;
-
-      // Base noise
-      const u1 = Math.max(1e-12, Math.random());
-      const u2 = Math.random();
-      const noise = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2) * 0.08;
-
-      if (signalType === 'adsb') {
-        // PPM pulsed signal bursts
-        const burst = (s % 200 < 30) ? 0.75 : 0.0;
-        const phase = 2.0 * Math.PI * 0.1 * s;
-        iVal = (burst + noise) * Math.cos(phase);
-        qVal = (burst + noise) * Math.sin(phase);
-      } else if (signalType === 'apt') {
-        // FM carrier with 2.4 kHz AM video subcarrier
-        const fSub = 2.0 * Math.PI * (2400 / 1102500) * s;
-        const subcarrier = 0.5 + 0.35 * Math.sin(fSub);
-        const modFreq = 0.05 * Math.sin(2.0 * Math.PI * 0.002 * s);
-        iVal = subcarrier * Math.cos(modFreq) + noise;
-        qVal = subcarrier * Math.sin(modFreq) + noise;
-      } else if (signalType === 'fm') {
-        // Wideband FM stereo broadcast
-        const phase = 2.0 * Math.PI * 0.15 * s + 0.8 * Math.sin(2.0 * Math.PI * 0.01 * s);
-        iVal = 0.65 * Math.cos(phase) + noise * 0.5;
-        qVal = 0.65 * Math.sin(phase) + noise * 0.5;
-      } else if (signalType === 'h-line') {
-        // 21cm Hydrogen Line: Broad Gaussian peak on thermal noise
-        const freqOffset = (s - nSamples / 2) / (nSamples / 8);
-        const line = 0.55 * Math.exp(-0.5 * freqOffset * freqOffset);
-        iVal = (noise * 0.2 + line) * Math.cos(2.0 * Math.PI * 0.05 * s);
-        qVal = (noise * 0.2 + line) * Math.sin(2.0 * Math.PI * 0.05 * s);
-      } else if (signalType === 'lora') {
-        // Chirp Spread Spectrum: linear frequency sweep
-        const chirpRate = 0.25;
-        const phase = 2.0 * Math.PI * ((s % 400) / 400.0) * chirpRate * s;
-        iVal = 0.7 * Math.cos(phase) + noise;
-        qVal = 0.7 * Math.sin(phase) + noise;
-      } else {
-        // Generic noise
-        iVal = noise;
-        qVal = noise;
-      }
-
-      // Clamp to [-1.0, +1.0]
-      iVal = Math.max(-1.0, Math.min(1.0, iVal));
-      qVal = Math.max(-1.0, Math.min(1.0, qVal));
-
-      // Pack into DataView
-      if (bitWidth === 8) {
-        if (datatype.includes('u')) {
-          view.setUint8(offset, Math.floor(iVal * 127.5 + 127.5));
-          offset += 1;
-          if (isComplex) {
-            view.setUint8(offset, Math.floor(qVal * 127.5 + 127.5));
-            offset += 1;
-          }
-        } else {
-          view.setInt8(offset, Math.floor(iVal * 127.0));
-          offset += 1;
-          if (isComplex) {
-            view.setInt8(offset, Math.floor(qVal * 127.0));
-            offset += 1;
-          }
-        }
-      } else if (bitWidth === 16) {
-        view.setInt16(offset, Math.floor(iVal * 32767.0), true);
-        offset += 2;
-        if (isComplex) {
-          view.setInt16(offset, Math.floor(qVal * 32767.0), true);
-          offset += 2;
-        }
-      } else if (bitWidth === 32) {
-        if (isFloat) {
-          view.setFloat32(offset, iVal, true);
-          offset += 4;
-          if (isComplex) {
-            view.setFloat32(offset, qVal, true);
-            offset += 4;
-          }
-        } else {
-          view.setInt32(offset, Math.floor(iVal * 2147483647.0), true);
-          offset += 4;
-          if (isComplex) {
-            view.setInt32(offset, Math.floor(qVal * 2147483647.0), true);
-            offset += 4;
-          }
-        }
-      }
-    }
-
-    // Add orphan remainder bytes if requested
-    for (let r = 0; r < remainderBytes; r++) {
-      view.setUint8(offset + r, 0xAA);
-    }
-
-    return buffer;
-  }
-
-  const CATALOG = [
+  const EXAMPLES = [
     {
-      id: 'adsb-1090-cu8',
-      name: 'ADS-B Mode-S Transponder (1090 MHz)',
-      receiver: 'RTL-SDR v4 (R828D)',
-      filename: 'flight_transponder_adsb.sigmf-data',
-      sigmfMeta: {
+      id: 'hi-21cm-cu8',
+      label: 'observation_hi_21cm (cu8, 17.28 GB)',
+      kind: 'sigmf',
+      metaFilename: 'observation_hi_21cm.sigmf-meta',
+      dataFilename: 'observation_hi_21cm.sigmf-data',
+      dataSizeBytes: 17280000000, // 8,640,000,000 complex samples * 2 B = 1 h @ 2.4 MS/s
+      meta: {
         global: {
-          "core:datatype": "cu8",
-          "core:sample_rate": 2000000,
-          "core:version": "1.0.0",
-          "core:description": "Trama de posicionamiento aeronáutico ADS-B Mode-S en 1090 MHz transmitida por aeronaves comerciales.",
-          "core:recorder": "RTL-SDR Blog v4 via rtl_sdr",
-          "core:author": "Observatorio Loren Hey",
-          "core:hw": "RTL2832U + R828D"
+          'core:datatype': 'cu8',
+          'core:sample_rate': 2400000,
+          'core:version': '1.2.0',
+          'core:num_channels': 1,
+          'core:description': 'Drift-scan recording near the 21 cm neutral hydrogen line.',
+          'core:hw': 'RTL-SDR Blog v4 (R828D) + LNA',
+          'core:recorder': 'rtl_sdr 0.6.0',
+          'core:license': 'https://creativecommons.org/publicdomain/zero/1.0/',
+          'core:sha512': '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08d41d8cd98f00b204e9800998ecf8427e0123456789abcdef0123456789abcdef'
         },
         captures: [
           {
-            "core:sample_start": 0,
-            "core:frequency": 1090000000,
-            "core:datetime": "2026-10-21T12:00:00Z"
+            'core:sample_start': 0,
+            'core:frequency': 1420000000,
+            'core:datetime': '2026-09-13T01:32:14.250Z'
           }
         ],
         annotations: [
           {
-            "core:sample_start": 120,
-            "core:sample_count": 224,
-            "core:label": "Mode-S DF17 Extended Squitter",
-            "core:comment": "Mensaje de posición en el aire (ICAO 24-bit 0x4840D3)"
+            'core:sample_start': 0,
+            'core:sample_count': 240000000,
+            'core:label': 'Calibration load (cold sky)',
+            'core:comment': 'First 100 s reference window'
+          },
+          {
+            'core:sample_start': 2880000000,
+            'core:sample_count': 1440000000,
+            'core:freq_lower_edge': 1420200000,
+            'core:freq_upper_edge': 1420600000,
+            'core:label': 'Galactic plane transit'
+          },
+          {
+            'core:sample_start': 7200000000,
+            'core:sample_count': 48000000,
+            'core:label': 'Local interference spike',
+            'core:comment': 'Flagged during post-capture log check'
           }
         ]
-      },
-      buffer: generateSampleBuffer({ datatype: 'cu8', nSamples: 4096, signalType: 'adsb' })
+      }
     },
-
     {
-      id: 'noaa-137-ci16',
-      name: 'NOAA-19 APT Weather Satellite (137.1 MHz)',
-      receiver: 'Airspy HF+ Discovery',
-      filename: 'noaa19_pass_apt.sigmf-data',
-      sigmfMeta: {
+      id: 'adsb-cf32',
+      label: 'adsb_1090mhz (cf32_le, 8 B/sample)',
+      kind: 'sigmf',
+      metaFilename: 'adsb_1090mhz.sigmf-meta',
+      dataFilename: 'adsb_1090mhz.sigmf-data',
+      dataSizeBytes: 32000000, // 4,000,000 complex float32 samples = 2.0 s @ 2 MS/s
+      meta: {
         global: {
-          "core:datatype": "ci16_le",
-          "core:sample_rate": 1102500,
-          "core:version": "1.0.0",
-          "core:description": "Pasaje orbital del satélite meteorológico polar NOAA-19 transmitiendo imágenes en formato APT sobre portadora FM.",
-          "core:recorder": "Airspy HF+ / SDR# v1.0",
-          "core:author": "Estación Terrena La Plata"
+          'core:datatype': 'cf32_le',
+          'core:sample_rate': 2000000,
+          'core:version': '1.2.5',
+          'core:description': 'Short 1090 MHz Mode-S / ADS-B IQ capture stored as interleaved IEEE-754 float32.',
+          'core:hw': 'USRP B200mini',
+          'core:recorder': 'GNU Radio 3.10.9'
         },
         captures: [
           {
-            "core:sample_start": 0,
-            "core:frequency": 137100000,
-            "core:datetime": "2026-10-21T13:45:00Z"
+            'core:sample_start': 0,
+            'core:frequency': 1090000000,
+            'core:datetime': '2026-10-04T18:11:02.000Z'
           }
         ],
         annotations: [
           {
-            "core:sample_start": 500,
-            "core:sample_count": 1024,
-            "core:label": "Sync Train A",
-            "core:comment": "Tren de sincronismo de línea de imagen infrarroja (Canal B)"
+            'core:sample_start': 142800,
+            'core:sample_count': 240,
+            'core:label': 'DF17 squitter burst'
           }
         ]
-      },
-      buffer: generateSampleBuffer({ datatype: 'ci16_le', nSamples: 2048, signalType: 'apt' })
+      }
     },
-
     {
-      id: 'fm-broadcast-cf32',
-      name: 'Emisora FM Comercial Estéreo (98.5 MHz)',
-      receiver: 'Ettus USRP B200',
-      filename: 'fm_stereo_broadcast.sigmf-data',
-      sigmfMeta: {
+      id: 'noaa-retune-ci16',
+      label: 'vhf_retune_segments (ci16_le, 2 captures)',
+      kind: 'sigmf',
+      metaFilename: 'vhf_retune_segments.sigmf-meta',
+      dataFilename: 'vhf_retune_segments.sigmf-data',
+      dataSizeBytes: 176400000, // 44,100,000 samples * 4 B = 40.0 s @ 1.1025 MS/s
+      meta: {
         global: {
-          "core:datatype": "cf32_le",
-          "core:sample_rate": 250000,
-          "core:version": "1.0.0",
-          "core:description": "Emisión comercial FM estéreo de alta fidelidad con tono piloto de 19 kHz y subportadora estéreo DSB-SC en 38 kHz.",
-          "core:recorder": "Ettus Research USRP B200 / GNU Radio 3.10",
-          "core:author": "Laboratorio de Telecomunicaciones"
+          'core:datatype': 'ci16_le',
+          'core:sample_rate': 1102500,
+          'core:version': '1.2.0',
+          'core:description': 'VHF weather band capture with a mid-recording LO retune between two APT frequencies.',
+          'core:hw': 'Airspy HF+ Discovery',
+          'core:recorder': 'airspyhf_rx'
         },
         captures: [
           {
-            "core:sample_start": 0,
-            "core:frequency": 98500000,
-            "core:datetime": "2026-10-21T14:15:30Z"
+            'core:sample_start': 0,
+            'core:frequency': 137100000,
+            'core:datetime': '2026-10-12T13:45:00.000Z'
+          },
+          {
+            'core:sample_start': 22050000,
+            'core:frequency': 137912500,
+            'core:datetime': '2026-10-12T13:45:20.000Z'
           }
         ],
         annotations: []
-      },
-      buffer: generateSampleBuffer({ datatype: 'cf32_le', nSamples: 2048, signalType: 'fm' })
+      }
     },
-
     {
-      id: 'h-line-21cm-cf32',
-      name: 'Línea de Hidrógeno Neutro 21 cm (1420.4 MHz)',
-      receiver: 'LimeSDR USB / Dish 3m',
-      filename: 'radioastro_hi_21cm.sigmf-data',
-      sigmfMeta: {
+      id: 'adc-real-ri16',
+      label: 'if_adc_real (ri16_le, real-valued)',
+      kind: 'sigmf',
+      metaFilename: 'if_adc_real.sigmf-meta',
+      dataFilename: 'if_adc_real.sigmf-data',
+      dataSizeBytes: 200000000, // 100,000,000 real 16-bit samples = 10.0 s @ 10 MS/s
+      meta: {
         global: {
-          "core:datatype": "cf32_le",
-          "core:sample_rate": 2400000,
-          "core:version": "1.0.0",
-          "core:description": "Espectro de radiotelescopio en el plano galáctico (l=42°, b=0°). Emisión térmica interestelar del hiperfino del hidrógeno neutro (21 cm).",
-          "core:recorder": "LimeSDR USB / Radio-Telescope Workbench",
-          "core:author": "Observatorio Radioastronómico"
+          'core:datatype': 'ri16_le',
+          'core:sample_rate': 10000000,
+          'core:version': '1.2.0',
+          'core:description': 'Direct-sampled real IF ADC output (not I/Q). Nyquist bandwidth is fs / 2.',
+          'core:hw': '16-bit ADC evaluation board',
+          'core:recorder': 'custom dma_dump'
         },
         captures: [
           {
-            "core:sample_start": 0,
-            "core:frequency": 1420405751,
-            "core:datetime": "2026-10-21T14:30:00Z"
-          }
-        ],
-        annotations: [
-          {
-            "core:sample_start": 256,
-            "core:sample_count": 512,
-            "core:label": "H I Galactic Peak",
-            "core:comment": "Emisión del brazo espiral de Perseo (v_LSR = +12 km/s)"
-          }
-        ]
-      },
-      buffer: generateSampleBuffer({ datatype: 'cf32_le', nSamples: 2048, signalType: 'h-line' })
-    },
-
-    {
-      id: 'lora-868-ci8',
-      name: 'Transmisión IoT LoRa 868 MHz (CSS Chirp)',
-      receiver: 'BladeRF 2.0 Micro',
-      filename: 'lora_eu868_telemetry.sigmf-data',
-      sigmfMeta: {
-        global: {
-          "core:datatype": "ci8",
-          "core:sample_rate": 1000000,
-          "core:version": "1.0.0",
-          "core:description": "Paquete de telemetría de sensor industrial transmitiendo en modulación Chirp Spread Spectrum (LoRa SF7, BW 125 kHz) en banda libre ISM 868 MHz.",
-          "core:recorder": "BladeRF xA4 / Osmocom",
-          "core:author": "Red Industrial de Sensores"
-        },
-        captures: [
-          {
-            "core:sample_start": 0,
-            "core:frequency": 868100000,
-            "core:datetime": "2026-10-21T15:00:00Z"
-          }
-        ],
-        annotations: [
-          {
-            "core:sample_start": 0,
-            "core:sample_count": 800,
-            "core:label": "LoRa Preamble",
-            "core:comment": "8 upchirps de preámbulo para sincronización de símbolo"
-          }
-        ]
-      },
-      buffer: generateSampleBuffer({ datatype: 'ci8', nSamples: 2048, signalType: 'lora' })
-    },
-
-    {
-      id: 'corrupt-misaligned-cf32',
-      name: 'Captura Truncada con Desalineación (Remainder 5 B)',
-      receiver: 'HackRF One (Corrupted Bus Transfer)',
-      filename: 'corrupted_interrupted.sigmf-data',
-      sigmfMeta: {
-        global: {
-          "core:datatype": "cf32_le",
-          "core:sample_rate": 1000000,
-          "core:version": "1.0.0",
-          "core:description": "Grabación interrumpida abruptamente por desconexión de bus USB. Para cf32_le (8 bytes/muestra), el tamaño de archivo contiene 5 bytes huérfanos que impiden una lectura de muestras entera.",
-          "core:recorder": "HackRF One / hackrf_transfer",
-          "core:author": "Test Fixture de Integridad"
-        },
-        captures: [
-          {
-            "core:sample_start": 0,
-            "core:frequency": 433920000,
-            "core:datetime": "2026-10-21T15:20:00Z"
+            'core:sample_start': 0,
+            'core:datetime': '2026-08-19T09:05:11.500Z'
           }
         ],
         annotations: []
-      },
-      buffer: generateSampleBuffer({ datatype: 'cf32_le', nSamples: 512, signalType: 'noise', remainderBytes: 5 })
+      }
+    },
+    {
+      id: 'truncated-cf32',
+      label: 'interrupted_transfer (cf32_le, 5 B remainder)',
+      kind: 'sigmf',
+      metaFilename: 'interrupted_transfer.sigmf-meta',
+      dataFilename: 'interrupted_transfer.sigmf-data',
+      dataSizeBytes: 4101, // 512 * 8 + 5 trailing bytes
+      meta: {
+        global: {
+          'core:datatype': 'cf32_le',
+          'core:sample_rate': 1000000,
+          'core:version': '1.0.0',
+          'core:description': 'Aborted USB transfer leaving an incomplete 8-byte complex sample at EOF.',
+          'core:hw': 'HackRF One',
+          'core:recorder': 'hackrf_transfer'
+        },
+        captures: [
+          {
+            'core:sample_start': 0,
+            'core:frequency': 433920000,
+            'core:datetime': '2026-10-21T15:20:00Z'
+          }
+        ],
+        annotations: []
+      }
+    },
+    {
+      id: 'missing-fields',
+      label: 'partial_metadata (missing rate & freq)',
+      kind: 'sigmf',
+      metaFilename: 'partial_metadata.sigmf-meta',
+      dataFilename: 'partial_metadata.sigmf-data',
+      dataSizeBytes: 4800000, // 2,400,000 cu8 samples; duration must remain UNKNOWN
+      meta: {
+        global: {
+          'core:datatype': 'cu8',
+          'core:version': '1.0.0',
+          'core:description': 'Minimal valid SigMF metadata without sample_rate, frequency, or start time.'
+        },
+        captures: [
+          {
+            'core:sample_start': 0
+          }
+        ],
+        annotations: []
+      }
+    },
+    {
+      id: 'future-spec',
+      label: 'future_spec_v1_4 (SigMF 1.4.0 warning)',
+      kind: 'sigmf',
+      metaFilename: 'future_spec_v1_4.sigmf-meta',
+      dataFilename: 'future_spec_v1_4.sigmf-data',
+      dataSizeBytes: 16000000, // 1,000,000 cf64_be samples (16 B each)
+      meta: {
+        global: {
+          'core:datatype': 'cf64_be',
+          'core:sample_rate': 500000,
+          'core:version': '1.4.0',
+          'core:description': 'Test fixture declaring a SigMF version newer than 1.2.x.'
+        },
+        captures: [
+          {
+            'core:sample_start': 0,
+            'core:frequency': 915000000
+          }
+        ],
+        annotations: []
+      }
+    },
+    {
+      id: 'raw-cu8',
+      label: 'mystery_capture.cu8 (raw binary)',
+      kind: 'raw',
+      filename: 'mystery_capture.cu8',
+      sizeBytes: 9600000, // 4,800,000 cu8 samples = 2 s @ 2.4 MS/s if supplied
+      assumptions: {
+        datatype: '',
+        sampleRate: '',
+        centerFreq: '',
+        numChannels: ''
+      }
+    },
+    {
+      id: 'collection-array',
+      label: 'dual_rx_array (SigMF Collection)',
+      kind: 'collection',
+      filename: 'dual_rx_array.sigmf-collection',
+      sizeBytes: 642,
+      collectionObj: {
+        collection: {
+          'core:version': '1.2.0',
+          'core:description': 'Two phase-coherent receiver streams recorded into separate SigMF files.',
+          'core:author': 'RF Lab',
+          'core:streams': [
+            {
+              name: 'rx_north_ch0',
+              hash: 'a3e4c9f8b2d10744e69a1204c33f90b211a8d4f0c5e27b901122334455667788'
+            },
+            {
+              name: 'rx_south_ch1',
+              hash: 'f018b7e3c9a45512d77b8810a22e41c900f3c6a8d1b59e449988776655443322'
+            }
+          ]
+        }
+      }
     }
   ];
 
-  window.SigCatalog = CATALOG;
+  window.SigCatalog = EXAMPLES;
 })(window);
