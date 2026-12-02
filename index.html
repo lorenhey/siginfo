@@ -5,7 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SigInfo — MediaInfo for recorded RF signals</title>
   <meta name="description" content="Inspect SigMF recordings, archives, collections, and raw IQ files. Reports encoding, byte geometry, sample count, duration, RF metadata, and structural consistency.">
+  <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:,">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('siginfo-theme');
+        if (t === 'dark' || t === 'light') {
+          document.documentElement.dataset.theme = t;
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -16,12 +27,19 @@
         <h1>SigInfo</h1>
         <p class="subtitle">MediaInfo for recorded RF signals and SigMF files.</p>
       </div>
-      <nav class="masthead-links" aria-label="Primary">
-        <a href="#inspector">Inspector</a><span class="sep">|</span>
-        <a href="#cli">CLI &amp; Python</a><span class="sep">|</span>
-        <a href="#notes">Notes</a><span class="sep">|</span>
-        <a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
+      <div class="masthead-right">
+        <nav class="masthead-links" aria-label="Primary">
+          <a href="#inspector">Inspector</a><span class="sep">|</span>
+          <a href="#cli">CLI &amp; Python</a><span class="sep">|</span>
+          <a href="#notes">Notes</a><span class="sep">|</span>
+          <a href="https://github.com/lorenhey/siginfo" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <div class="theme-toggle" role="group" aria-label="Color theme">
+          <button type="button" class="theme-btn is-active" data-theme-choice="system" aria-pressed="true">System</button>
+          <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
     </header>
 
     <div class="columns">

@@ -54,6 +54,7 @@
       this.pendingSigmfMeta = null;
       this.copyTimer = null;
 
+      this._initTheme();
       this._initExamples();
       this._bindEvents();
       this._updateCalculator();
@@ -61,6 +62,49 @@
       if (window.SigCatalog && window.SigCatalog.length > 0) {
         this.loadExample(window.SigCatalog[0].id);
       }
+    }
+
+    _initTheme() {
+      let saved = 'system';
+      try {
+        const stored = localStorage.getItem('siginfo-theme');
+        if (stored === 'dark' || stored === 'light' || stored === 'system') {
+          saved = stored;
+        }
+      } catch (e) {}
+
+      this.setTheme(saved, false);
+
+      document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.setTheme(btn.dataset.themeChoice, true);
+        });
+      });
+    }
+
+    setTheme(choice, persist) {
+      const mode = (choice === 'dark' || choice === 'light') ? choice : 'system';
+      if (mode === 'system') {
+        delete document.documentElement.dataset.theme;
+      } else {
+        document.documentElement.dataset.theme = mode;
+      }
+
+      if (persist) {
+        try {
+          if (mode === 'system') {
+            localStorage.removeItem('siginfo-theme');
+          } else {
+            localStorage.setItem('siginfo-theme', mode);
+          }
+        } catch (e) {}
+      }
+
+      document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(btn => {
+        const active = btn.dataset.themeChoice === mode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
     }
 
     _initExamples() {
